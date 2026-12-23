@@ -12,11 +12,11 @@ independent upstream QCatch 0.2.14 QC/report application and an offline HTML pac
 - Name: `alevin-fry`
 - Command: `taf-alevin-fry`
 - Kind: `tool`
-- TAFFISH version: `0.19.0-r1`
-- Container image: `ghcr.io/taffish/alevin-fry:0.19.0-r1`
-- Upstream release: [`v0.19.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.19.0)
-- Upstream commit: `1117219ec9cbd070293df0a329a37d9fc44be44a`
-- Runtime version: `alevin-fry 0.19.0`
+- TAFFISH version: `0.20.0-r1`
+- Container image: `ghcr.io/taffish/alevin-fry:0.20.0-r1`
+- Upstream release: [`v0.20.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.20.0)
+- Upstream commit: `8ee41e4ffa745a7d390fd7325b2d4dd72526fc66`
+- Runtime version: `alevin-fry 0.20.0`
 - Native platforms: `linux/amd64`, `linux/arm64`
 - TAFFISH app license: `Apache-2.0`
 - Upstream license: `BSD-3-Clause`
@@ -26,8 +26,8 @@ release archives are pinned by SHA256:
 
 | Platform | Release asset SHA256 |
 | --- | --- |
-| `linux/amd64` | `fb3e5ea646f4582bf550a91f25c2d5446a26b40caca2fe04a96780760c11d52c` |
-| `linux/arm64` | `b17b48f6fb14f1d35f3c3be2edecc18153422face40f586c65234df05e15c2b3` |
+| `linux/amd64` | `ed98cb8b62c71041c6a5c3fe38e33a252dcc0aa2434395076aee496e6b80b6ef` |
+| `linux/arm64` | `0113ed8e85ab80e7ff8f88f6122fdf18fa5edc2425ca5d80c666cd1acc433647` |
 
 ## Installation
 
@@ -40,24 +40,26 @@ For local validation before publication, use `taf install --from .` in this app 
 
 ## Scope
 
-This app exposes the upstream `v0.19.0` command surface:
+This app exposes the upstream `v0.20.0` command surface:
 
 - `generate-permit-list` with knee, expected-cell, forced-cell, explicit and
   unfiltered barcode-list modes
 - deterministic `unique` or abundance-weighted `frequency` cell-barcode
   correction across ordinary RNA filtering modes, multi-sample RNA and ATAC
+- optional single-sample `molecule-lbf` cell-barcode correction without a list
+- optional short-UMI saturation correction and post-quantification `call-cells`
 - exact, unique or frequency sample-barcode correction for assays such as 10x
   Flex, with explicit neighbourhood and confidence controls
 - a versioned `correction_plan.bin` handoff consumed by collation and ATAC
-  sorting, with explicit compatibility fallback for older GPL output
+  sorting, with a compatibility fallback for a missing plan within a compatible version
 - bounded, optionally compressed `collate` processing with `--memory-limit`
 - per-chunk LZ4 collation, chunk-offset indexes and automatic parallel RAD reading
 - `quant` with trivial, Cell Ranger-like, parsimony and EM resolutions
 - explicit `--small-thresh` control and JSON provenance for the tiny-cell
   winner-take-all optimization
 - standard gene-count and unspliced/spliced/ambiguous (USA) quantification
-- bootstraps, summary statistics, quantification subsets and equivalence-class
-  dumps
+- bootstrap summary statistics, single-sample barcode subsets and
+  equivalence-class dumps, with the output checks below
 - one combined matrix for multi-sample RAD input, with `<sample>_<barcode>` rows
 - RAD v1 and role-annotated RAD v2 input
 - explicit `quant-probe` for probe-set references, optional probe matrix and
@@ -123,6 +125,22 @@ ordinary-user policy when required: Docker `--user UID:GID`, Podman
 `--userns keep-id --user UID:GID` in the corresponding `TAFFISH_*_RUN_ARGS`.
 Apptainer runs under the calling user's site permissions.
 
+## Before upgrading
+
+Regenerate permit lists created with 0.19.x or earlier. RNA `collate`, ATAC
+`collate` and ATAC `sort` check the generating major and minor version.
+Start with fresh writable directories. A failed rerun can leave stale success
+metadata. Keep mapping inputs and original matrices read-only.
+
+**Protect the input to `call-cells`.** Using `--write-filtered-mtx` with the same
+input and output directory, or a link that resolves both `alevin/` directories
+to the same place, can overwrite the original matrix and row labels and still
+exit zero. The unmodified binary truncates the output while reading the input.
+Use separate, new physical destinations, reject links to the originals and
+keep a read-only backup. Do not reuse an output directory. A late failure
+can leave new calls beside old files. Check the exit status, JSON and all
+matrix and label files before consuming the results.
+
 ## RNA Workflow
 
 A typical RNA path starts from a mapper-produced directory containing
@@ -165,17 +183,32 @@ precedence when both exist. `--compress zstd` requires upstream's optional
 `zstd` build feature, which the official binaries packaged here do not enable;
 use LZ4 or uncompressed output. This app does not alter upstream build features.
 
-To dump and then re-infer gene equivalence classes, first add
-`--dump-eqclasses` to `quant`, then pass its outputs directly to `infer`:
+**Check each row of an equivalence-class export.** In 0.20.0, both `quant`
+and `quant-probe` can count cells on the small-cell fast path yet omit their
+contributions from `--dump-eqclasses`. By default this can affect eligible
+cells below 100 records. A gene-level `quant` followed by `infer` can return
+zero twice while some or all rows of the inferred matrix are zero. In a
+four-row test, all four rows went from 24 counts to zero. Checking only
+file size or total nonzero entries can miss a partial loss.
+
+For complete gene-level export, run `quant` again in a new directory with
+`--small-thresh 0` at export time. Keep both label files beside the data.
+Check every barcode against the corresponding counts before and after
+inference. The example uses unadjusted counts. Saturation correction can
+change the gene matrix after counting, so inference from the original classes
+cannot reproduce that adjustment. Probe IDs from `quant-probe` can be
+incompatible with gene-level `infer`. Keep probe exports separate.
 
 ```sh
+taf-alevin-fry alevin-fry quant -i af-permit -m transcript-to-gene.tsv \
+  -o af-export -r cr-like-em -t 2 --dump-eqclasses --small-thresh 0
 taf-alevin-fry alevin-fry infer \
-  -c af-quant/alevin/geqc_counts.mtx \
-  -e af-quant/alevin/gene_eqclass.txt.gz \
-  -o af-infer -t 8 --use-mtx
+  -c af-export/alevin/geqc_counts.mtx \
+  -e af-export/alevin/gene_eqclass.txt.gz \
+  -o af-infer -t 2 --use-mtx
 ```
 
-Version 0.17.0 accepts the `real` Matrix Market file written by `quant` and
+The current version accepts the `real` Matrix Market file written by `quant` and
 also retains compatibility with older or third-party `integer` matrices. Keep
 the row and column label files beside `geqc_counts.mtx`.
 
@@ -185,15 +218,74 @@ The transcript-to-gene map uses two columns for ordinary gene quantification:
 transcript_id<TAB>gene_id
 ```
 
-USA mode uses the upstream three-column transcript map and a compatible
-splici reference. Choose the orientation, permit-list strategy and resolution
-from the assay and study design; the examples are not universal defaults.
+Check the map before running `quant`. A three-column spliced/unspliced map
+selects USA mode and requires a compatible splici reference. USA mode rejects
+`--resolution trivial` even without class export. It also rejects bootstraps
+and `--umi-edit-dist 1` with `cr-like` or `cr-like-em`. Use a compatible
+resolution such as `cr-like-em` with its default edit distance of zero.
+Choose the orientation, permit-list strategy and resolution for your study.
 
-Since 0.17.1, cells with fewer than 100 records use a fast Cell Ranger-like
+Since 0.17.1, eligible cells with fewer than 100 records use a fast Cell Ranger-like
 winner-take-all path by default, independent of the requested `--resolution`.
 The selected cell count and indices are recorded in `quant.json`. Pass
 `--small-thresh 0` when every cell must use the requested resolution strategy.
-The prefer-ambiguity splicing model always uses the general path.
+In USA mode the prefer-ambiguity splicing model always uses the general path.
+
+### New choices in 0.20.0
+
+`generate-permit-list --cell-bc-correction molecule-lbf` uses evidence from
+shared target and UMI pairs. This is an optional RNA policy for a single
+barcode field with one of `-k`, `-e N` or `-f N`. It rejects an explicit
+`-b` list, an unfiltered `-u` list or multiplexed input. The default remains
+`unique`. With `molecule-lbf`, `--cell-bc-neighborhood` defaults to
+`hamming-1`. You can explicitly select `hamming-1` or
+`substitution-or-shift-1` (alias `edit-1`). Check the top-level
+`resolved_cell_bc_neighborhood` and `lbf_deconvolution` in
+`generate_permit_list.json` and retain the correction plan for collation.
+
+Both `quant` and `quant-probe` accept `--umi-saturation-correction`. It defaults
+to `off`. Mode `auto` considers UMI lengths up to eight bases and also
+checks collision pressure for longer UMIs. Mode `on` requests calibration even
+at lower pressure. With no UMI length in either the role or the file's
+`ulen` tag, `on` fails and `auto` can skip the correction. Read
+`umi_saturation_correction` in `quant.json` for the actual status, model,
+number of entries adjusted and any clipping. A null value indicates no
+calibration summary. Even with a known length, `auto` can report an inactive
+model and zero adjusted entries when collision pressure is low.
+
+With `quant-probe --probe-mtx`, active saturation correction adjusts the gene
+matrix **after** summation. Probe values remain unadjusted and can sum to less
+than the gene count. Use `off` for direct reconciliation. The Parquet output
+records resolved molecules before count correction. Align independent runs
+by the supplied barcode and feature labels because parallel row order can vary.
+
+### Call cells from a quantification directory
+
+Run this separately after `quant` with all matrix files and matching metadata
+in place. The output directory must be new and physically disjoint as noted above.
+
+```sh
+taf-alevin-fry alevin-fry call-cells -i af-quant -o af-calls -t 2 --write-filtered-mtx
+```
+
+The default runs ambient pruning and rescue. `--no-prune` and `--no-rescue`
+independently disable these steps. Rescue uses `--fdr 0.01`,
+`--min-rescue-umis 20` and `--min-rescue-h2 0.15` by default. The result
+includes per-barcode diagnostics in `cell_calls.tsv`, selected barcodes in
+`called_barcodes.txt` (possibly empty) and settings and counts in
+`call_cells.json`. With `--write-filtered-mtx`, `af-calls/alevin/` also contains
+`quants_mat.mtx`, `quants_mat_rows.txt` and `quants_mat_cols.txt`. USA
+quantifications collapse the three feature blocks for calls while preserving
+all original columns in the filtered matrix. This step runs independently of QCatch.
+
+**Check the input first.** In this upstream version, a truncated MTX, too few
+row labels or out-of-range coordinates can silently drop counts even with exit
+zero. Missing or malformed `quant.json` can silently disable USA handling.
+Require a valid `usa_mode` value, three matching column blocks in USA mode,
+exact agreement between dimensions and label counts, the declared number of
+entries, positive in-range coordinates and valid counts. Reject damaged files.
+Compare called rows against the TSV, original matrix and final JSON. The caller
+rejects some dimension errors but does not perform all these checks.
 
 ### Producing RAD Input
 
@@ -212,7 +304,15 @@ taf-alevin-fry alevin-fry convert \
 ```
 
 Input records need cell-barcode `CR` and UMI `UR` tags. `--filter_best` uses
-alignment scores where available. `convert` is not a FASTQ mapper.
+alignment scores where available. Use a mapper for FASTQ input.
+
+**Back up the original and protect it read-only.** `convert` removes and
+recreates the target before opening its input. Using the same path can
+erase a SAM or BAM file even when the command fails. A missing CR or UR tag
+or a directory as the target can cause an abnormal exit. Missing tags can
+leave an empty file. Choose an unused, physically separate filename in an
+existing directory. Require success and verify the resulting records with
+`view -H`. Discard failed outputs before retrying.
 
 ## Multi-Barcode And Multi-Sample Data
 
@@ -240,6 +340,32 @@ Sample correction also supports `exact`, which is the default. The legacy
 but are hidden from normal help. `quant --multi-sample-output` is deprecated, hidden and ignored: output is
 always one combined matrix. Sample names from `--sample-names` are now applied.
 Consult the exact upstream tutorial before choosing assay-specific policies.
+
+### Check subsets against the full run
+
+**Avoid `--quant-subset` for sample-specific selection in `quant` and
+`quant-probe`.** Both commands match cell barcodes. A sample prefix does
+not reliably distinguish rows that share a barcode. Even with
+`--small-thresh 0`, a run can exit zero with the expected row count and
+the wrong sample or barcode. In a two-sample test, a request for one
+existing row and one missing row returned the first barcode in both
+samples. Requesting just the first row by its full name or bare barcode
+failed and left two labels beside an incomplete one-row matrix.
+
+Keep the full results read-only. For multiple samples, make a separate copy
+and select by complete `<sample>_<barcode>` labels across all related files.
+For a single sample, supply unique bare barcodes, each matching exactly one
+row in the full results. A valid one-barcode list returned one row with both
+commands. Adding an absent barcode produced a two-row header and just one
+label on exit zero. Always check the complete set of labels, sample
+assignments, row order against the data, dimensions and coordinates. Align
+by label when comparing runs. Discard partial or mismatched results.
+
+For **complete gene equivalence classes** with matching labels,
+`infer --quant-subset` treats a full `<sample>_<barcode>` as an exact row
+name. A bare barcode selects that barcode across samples. The same shared
+barcode test returned one and two rows respectively. Verify each inferred
+row against the unadjusted gene counts. Keep probe classes separate.
 
 ## scATAC-seq
 
@@ -284,28 +410,40 @@ failed run may leave partial outputs; it does not write new success metadata,
 but a pre-existing `quant.json` is not a valid success signal for a rerun.
 Check the process exit code and do not consume incomplete output.
 
-`quant --num-bootstraps N` writes `bootstraps_mean.mtx` and
-`bootstraps_var.mtx`, with the same cell/feature dimensions as the count
-matrix. Full per-replicate MTX export is not implemented; without
-`--summary-stat`, upstream computes replicates but still exports their
-mean/variance and warns about this boundary. With `--summary-stat`, its
-summary-computation convention is retained. Bootstrap analysis cannot be
-combined with USA mode. Use `--small-thresh 0` when bootstrap results are
-required for all cells: the tiny-cell shortcut does not compute bootstrap
-samples. Zero variance is a valid header-only sparse matrix.
+**Protect existing bootstrap files.** With positive `--num-bootstraps N`,
+`quant` creates or truncates `alevin/bootstraps_mean.mtx` and
+`alevin/bootstraps_var.mtx` under the output directory. If the mean has no
+nonzero entries, the program deletes both files and can still exit zero.
+This can happen when every cell takes the small-cell shortcut, which skips
+bootstrap sampling. Back up old results read-only and use a new output
+directory. Use `--small-thresh 0` to disable the shortcut. Even then, check
+that both files exist, match the count matrix dimensions and row order,
+and contain the expected contributions for each cell. Check for nonzero
+means. A zero-variance matrix with a valid header and no entries can be
+correct.
+
+USA mode cannot use bootstraps. Full per-replicate MTX export is unavailable.
+Without `--summary-stat`, upstream computes replicates and warns that it
+exports only summary statistics when available. With `--summary-stat`, it
+retains its summary-computation convention.
 
 ## Resources, Databases, And Platform
 
-Native images are available for `linux/amd64` and `linux/arm64`. The official
+The package targets `linux/amd64` and `linux/arm64`. The official
 x86_64 release asset is compiled by upstream for `x86-64-v3` with AVX2, so the
 amd64 image requires an AVX2-capable CPU and can fail under emulators that do
 not expose AVX2. Arm hosts should use the native arm64 image. Alevin-fry is
-CPU-only; `--threads` controls parallel work. This release uses two threads
-as its practical minimum and warns before raising smaller requests to two.
+CPU-only; `--threads` controls parallel work. RNA permit generation, collation and quantification generally use at least
+two threads. The new cell caller accepts one.
 `generate-permit-list --memory-limit` bounds deferred sample-frequency
 buffers (default 512 MiB), while `collate --memory-limit` bounds collation
-buffers (default 2 GiB). Values below 256 MiB warn and use 256 MiB. GPL
-`--tmp-dir` selects the Snappy-compressed spill directory. Compressed
+buffers (default 2 GiB). Both budgets have a 256 MiB floor when used.
+The deferred frequency path can warn about a smaller request. Collation
+can apply the floor silently. Inspect the recorded budget in `collate.json`.
+In permit-list generation, `-m` (`--min-reads`) applies only to `-u`
+(`--unfiltered-pl`). Use a positive integer (default 10). Zero can exit 1
+without a diagnostic. Check the status before using any files.
+The permit generator's `--tmp-dir` selects the Snappy-compressed spill directory. Compressed
 collation trades CPU for disk space.
 
 No model or reference bundle is embedded. Resource handling is classified by
@@ -354,11 +492,32 @@ atomically exposes the completed member. Repeating the same complete import
 is a no-op; changed, corrupt, incomplete or symlinked members fail closed.
 There is no `--force`: use a new immutable ID and retain the old receipt.
 Remote retry/resume/cache/parallel-download options are N/A to this offline
-import path, not to the reusable-resource classification. Failed staging is
-removed; a stale lock after an uncatchable process kill requires administrator
-inspection before removal. No other user's lock is automatically broken.
+import path, not to the reusable-resource classification.
 
-Recommended roots (resource ID is a technology/source revision, not 0.19.0):
+Keep the resource root under administrator control throughout the import.
+For prepare, use a local Linux filesystem or host bind that supports Linux
+inotify and /proc/self/fd in the container. Both helpers watch the root
+before creating the lock and staging directories. Each name must have one
+directory creation event and no rename before its open handle is accepted.
+The helpers check those handles before promotion and cleanup. If an event is
+missing, the watch is lost or ownership is uncertain, preparation fails and
+unconfirmed entries are left for inspection. Keep the root and its contents
+stable, including on the host. Changes outside the container's Linux kernel
+may arrive late or go unreported. This check cannot monitor remote writers.
+
+Schedule one import at a time for each ID. If a second process completes an
+import after the first starts watching but before it creates its lock, the
+first process can see two lock creations. It then stops and may leave an
+empty lock even when the installed copy is complete. After a forced kill,
+or if a lock remains or a path has changed, ask the administrator to check
+for active writers, inspect the lock and staging area, and verify the
+installed ID before retrying.
+Never remove a lock on the assumption that it is stale. Neither helper
+breaks another writer's lock or clears old stages. Once the directory is
+safe to use, retry the same arguments. A complete import will be verified
+and skipped.
+
+Recommended roots (resource ID is a technology/source revision, not 0.20.0):
 
 - Personal: `~/.local/share/taffish/resources/alevin-fry/<ID>/`
 - Site: `/usr/local/share/taffish/resources/alevin-fry/<ID>/`
@@ -374,6 +533,10 @@ Only users covered by the applicable terms may belong to the sharing group.
 If that scope is unavailable, use a private copy; do not expose a general
 all-users site directory. An authorized root/admin prepares once; ordinary
 authorized users reuse the shared read-only resource without root or another download.
+
+On VM bind mounts, group IDs visible in the container can differ from
+those on the host. Check the actual owner, group and access on both sides
+before sharing. Use a private copy if the mapping is uncertain.
 
 Place `allowlist.txt` and its `LICENSE` in the current directory. Replace
 `APPROVED_DATA_SHA256` and `SOURCE_RELEASE_AND_MEMBER` below with reviewed
@@ -450,34 +613,45 @@ companion for this image instead. Simpleaf remains a separate workflow app.
 ### QCatch Native And Offline Reports
 
 ```sh
-taf-alevin-fry qcatch --input af-quant --output qc-results \
+taf-alevin-fry qcatch --input sample.h5ad --output qc-results \
   --gene_id2name_file genes.tsv --chemistry 10X_3p_v3 --export_summary_table
 taf-alevin-fry qcatch-offline --input qc-results/QCatch_report.html \
   --output qc-results/QCatch_offline.html
 ```
 
-Use your actual chemistry or `--n_partitions`; the wrapper never selects one.
+Use your actual chemistry or `--n_partitions`. The wrapper never selects one.
+For a complete quantification directory, replace `sample.h5ad` with its path.
+Check the log even after exit zero. On a synthetic H5AD the chemistry
+example produced HTML, CSV and H5AD alongside a Step2 empty-drop warning.
+Those files alone do not establish that all selection steps succeeded.
 For an explicitly supplied cell set, use the upstream `--valid_cell_list`.
 `--skip_umap_tsne` omits embeddings for faster QC; `--remove_doublets` and
 `--visualize_doublets` are upstream options. Keep full original AF output
 including `featureDump.txt`, matrix/labels and metadata, or a compatible H5AD.
 The native report, modified/filtered H5AD and optional summary CSV are QCatch
-outputs. Analysis may leave partial results after failure; exit zero alone is
-not proof that a report exists (the upstream no-valid-cells branch returns zero).
+outputs. Failed analysis may leave partial results. With all-zero counts the
+upstream no-valid-cells branch can exit zero without an HTML report. Confirm
+that the expected files exist in a new output directory before using them.
 
 Automatic cell calling also needs an appropriate population of background
 barcodes. The upstream 0.2.14 caller rejects a tiny, nearly uniform high-count
-fixture with `Invalid selection of 0-count barcodes!`; this is retained rather
-than patched or silently replaced by a cell set. Use `--valid_cell_list` only
+fixture with `Invalid selection of 0-count barcodes!`; this is an upstream
+limitation. Use `--valid_cell_list` only
 when you have independently selected that set. A compatible original H5AD is
 accepted; do not assume QCatch's already-annotated output H5AD is a clean input
 for another run with the same gene-map columns. Preserve the original input.
 
 TAFFISH requires an explicit local two-column headerless gene-ID/name TSV and
-a separate `--output`, even if an H5AD already contains symbols. It refuses
-implicit registry lookup and in-place input rewriting, without changing the
-upstream analysis algorithm. No live network fallback is exposed by the normal
-`qcatch` entry. Per-invocation writable caches are private and removed on exit;
+a separate `--output`, even if an H5AD already contains symbols. Use UTF-8,
+unique IDs and LF endings. Registry downloads are disabled. The entry checks
+the effective options, including abbreviations and repeated arguments. It
+rejects in-place writes, including through `alevin/` or `af_quant/alevin/`,
+and checks possible writes to `quants.h5ad`, `QCatch_report.html`, optional
+`filtered_quants.h5ad` and `summary_table.csv` against the inputs, gene map
+and cell list. Linked or nonregular output members are refused. Other
+existing regular outputs can be replaced. Choose a fresh, separate directory,
+mount inputs read-only and keep paths stable throughout the run. The
+preflight check does not lock files against concurrent changes. Per-invocation writable caches are private and removed on exit;
 read-only OCI/SIF runs do not write installed Python packages. `qcatch --help`
 prints this packaging policy before the upstream option text.
 
@@ -551,31 +725,44 @@ Frontend asset manifests and MIT/BSD notices remain under
 `share/qcatch-assets`; Python wheel notices remain in their distributions.
 See `share/doc/qcatch/packages.txt` and `requirements.lock` for the actual
 runtime closure. The official sdist's old uv.lock was used only as dependency
-constraints; the two new wheel locks pin QCatch 0.2.14 and the resolved closure.
+constraints; the two wheel locks pin QCatch 0.2.14 and the resolved closure.
 
-## Upstream `v0.19.0` Changes And Behaviors
+## Other changes and compatibility
+
+Version 0.20.0 updates EM in `quant` and `infer`, reuses worker memory in
+`infer` and changes large graph processing. Do not infer identical floating
+point results or production resource requirements from a previous version.
+The upstream release credits VERNIER by Alexander Tarashansky, OpenEvidence.
+Its MIT notice is included in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+The following compatibility details apply when upgrading.
 
 - RAD v2 (piscem 0.24+) and legacy RAD v1 are accepted. Tag roles can identify
   barcode/UMI fields independently of their names.
-- Re-run `generate-permit-list` for 0.18.x results; collation/ATAC sorting
+- Re-run `generate-permit-list` for 0.19.x or earlier results; collation/ATAC sorting
   reject a different major.minor version. Re-run provisional ATAC collate and
   deduplicate together: old whole-file Snappy ATAC collations are not compatible.
 - `quant-probe` resolves molecules per probe and sums probes into gene counts.
   Use it only with a probe-set reference, not an ordinary transcriptome.
   `quant` remains the earlier gene-level path; results are intentionally not
   interchangeable. `--probe-mtx` adds the probe matrix; USA maps, gene-parsimony
-  variants and bootstrapping are not supported by this new interface.
+  variants and bootstrapping are unavailable in this interface.
 - `quant --dump-molecules` writes `alevin/molecules.parquet`. The input needs
   the `ulen` file tag, including when barcode/UMI roles are otherwise present.
   It adds compute/memory/output cost; no external Parquet writer is required.
-- `--umi-edit-dist 1` enables cr-like/cr-like-em Hamming-1 UMI correction,
-  disables the tiny-cell shortcut and is refused for USA/prefer-ambiguity.
+- In both `quant` and `quant-probe`, `--umi-edit-dist 1` with `cr-like` or
+  `cr-like-em` enables Hamming-1 correction and disables the tiny-cell
+  shortcut. Check the collated RAD file for a file-level `ulen` tag of at
+  most 32 bases. A UMI role alone cannot satisfy this check. The default
+  of zero skips it. Parsimony uses a separate edit-distance rule. Molecule
+  export independently requires the file tag. Saturation correction can
+  read the UMI role first. USA or prefer-ambiguity rejects this cr-like
+  correction.
 - Resolution names accept mixed case; missing-subset inference and worker-error
   hangs are fixed. Invalid RAD/USA combinations fail with useful diagnostics.
 - `--sample-names` is applied, while `--multi-sample-output` remains ignored
   and is now hidden. Pre-0.15 multi-sample collations must be regenerated.
-- The official build retains no optional zstd feature. libradicl is now 0.21.0;
-  Arrow/Parquet 60.0.0 supplies the new LZ4-compressed molecule output.
+- The official build retains no optional zstd feature. libradicl remains at 0.21.0.
+  Arrow/Parquet 60.0.0 supplies LZ4-compressed molecule output.
 
 Use a fresh output directory and keep the exit status and JSON provenance.
 Upstream performance and biological evaluations are not packaging benchmarks
@@ -602,7 +789,7 @@ The independent offline smoke suite checks:
 - frequency correction of a real one-mismatch barcode, exact correction
   diagnostics and the versioned correction-plan handoff
 - Matrix Market labels, JSON metadata and non-empty equivalence-class dumps
-- direct `quant --dump-eqclasses` to `infer` processing from a real matrix
+- labeled counts through `quant --dump-eqclasses --small-thresh 0` and `infer`
 - default and disabled tiny-cell resolution paths, including `quant.json`
   threshold, count and cell-index provenance
 - positive `infer` processing from a deterministic integer matrix
@@ -621,39 +808,33 @@ When an upstream stage fails, the helper names its log-backed stage, preserves
 the original exit status and prints only the final 200 log lines so Index
 diagnostics remain useful and bounded.
 
-The 0.19.0 successor also checks role-only RAD v2 conversion/inspection,
+The offline suite also checks role-only RAD v2 conversion/inspection,
 permit generation, collation, probe/gene matrix dimensions, finalized Parquet
 output, mixed-case correction and incompatible old permit/USA rejection.
 
-Current-source native builds and real generated-wrapper validation pass on
-ARM64 Docker/Podman and xjp native AMD64 Docker/Podman/Apptainer. There are
-414 successful independent exact commands (33 exist, one combined existence
-probe and 12 tests in nine normal/read-only/SIF runs), 645 CLI/resource wrapper
-checks, 85 QCatch wrapper checks, 25 encoding/recovery checks and five runtime
-source/permission audits. The QCatch checks include 55 signal/output/promotion
-subcases. Administrator-once site sharing has 26 behavioral checks plus two
-isolated ownership setup/cleanup actions. No old 0.18.3 receipt is counted.
+The 0.20.0 smoke test runs single-sample LBF selection, collation, optional
+saturation correction and cell calling with filtered output. Separate
+candidate checks use synthetic data for multi-sample, BAM, ATAC BED and
+compressed BED output, matrix validation, resource recovery, upstream
+error comparisons and QCatch report generation.
 
-| Native image | Uncompressed size | Config identity |
+| Native environment | Offline commands and wrapper | Additional checks |
 | --- | --- | --- |
-| AMD64 | 1,220,145,816 bytes | `7a398c89f19817ea213a6e497821a4b4e4d4db23ece8b1e5289c59e740948955` |
-| ARM64 | 1,251,665,891 bytes | `65492a51576cf17e0a009d2688e9b1134e90190c506a65796e4015b74276d3de` |
+| Linux x86_64 on xjp | Docker, Podman, Apptainer | Unprivileged read-only Docker and Podman runs, read-only SIF from the same image and authorized-group resource access |
+| Apple silicon with Linux arm64 VMs | Docker, Podman | Unprivileged read-only runs and wrapper workflows on both engines, including rootless Podman with user ID mapping |
 
-The AMD64 SIF, generated from the same OCI, has SHA256
-`704b541428d9c1b7abce0da71afe32497c29ec644f6acb52e6a74d7787c1dbc2`.
-The larger image is explained by the explicitly included scientific Python/QC
-environment (about 1.2 GB under `/opt/qcatch`), not a build cache or bundled
-reference collection. Python source/license obligations are retained. Native
-QCatch Python file hashes match the wheel RECORD, and `pip check` passes.
+All five combinations ran each manifest check in a fresh offline environment.
+The generated wrapper used real host directories for synthetic inputs and
+outputs. Tests covered resource failures, signal handling and recovery.
+On both arm64 engines, tests replaced lock and staging directories
+before and after the first handle check. They also repeated imports in
+one container and exercised concurrent writers. These checks used local mounts and
+changes made inside the Linux VM. The multi-user group check ran on xjp.
 
-The final offline report was actually opened at desktop and 390-pixel widths:
-navigation, long logs, help, retained/all-cell switching, zoom/reset, point
-tooltips and PNG download pass. Original plot payloads and native HTML remain
-unchanged. ARM64 Apptainer is not separately validated. One earlier ARM64
-Podman client timeout and a stopped VM were retained as failures; the final
-same-image re-run passes after the authorized Podman restart. Docker's earlier
-default-HOME stall was also retained and the final default-HOME wrapper retry
-passes. These are not upstream algorithm fixes or relaxed smoke assertions.
+The standalone HTML was checked in an offline browser at desktop and phone
+widths, including navigation, interactive plots and PNG export. Docker
+reported about 1.22 GB on amd64 and 1.25 GB on arm64. Most of the image
+space goes to the Python environment required by QCatch.
 
 Production vendor resources, site licensing decisions, full mapper pipelines,
 multi-sample memory/performance scaling and biological accuracy are outside
@@ -664,10 +845,10 @@ packaging validation. No full production database/model is downloaded.
 - [Upstream repository](https://github.com/COMBINE-lab/alevin-fry)
 - [Alevin-fry documentation](https://alevin-fry.readthedocs.io/en/latest/)
 - [Official tutorials](https://combine-lab.github.io/alevin-fry-tutorials/)
-- [Release `v0.19.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.19.0)
+- [Release `v0.20.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.20.0)
 
 TAFFISH packaging code and documentation use Apache-2.0. The bundled upstream
-binary and notices remain BSD-3-Clause. The upgraded libradicl dependency's
+binary and notices remain BSD-3-Clause. The bundled libradicl dependency's
 original BSD notice is reproduced in the accompanying
 [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES), from its fixed source commit;
 this does not grant rights to vendor barcode resources.

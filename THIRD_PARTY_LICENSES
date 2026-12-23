@@ -15,7 +15,7 @@ No vendor barcode/reference data is licensed by any of these software notices.
 libradicl 0.21.0
 
 This notice accompanies the libradicl dependency in the official alevin-fry
-0.19.0 binary. It does not replace the upstream alevin-fry BSD notice or the
+0.20.0 binary. It does not replace the upstream alevin-fry BSD notice or the
 Debian runtime notices retained in the image, or license any vendor resource.
 
 Source: https://github.com/COMBINE-lab/libradicl/blob/7676596f845c4c621772e45983bc7211ad97496b/LICENSE
@@ -271,3 +271,32 @@ This product includes software from the compact-thrift project (Apache 2.0)
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+VERNIER
+
+Upstream 0.20.0 credits work adapted from VERNIER by Alexander Tarashansky,
+OpenEvidence. The upstream changelog is retained with the binary.
+Source: https://github.com/openevidence/vernier/blob/main/LICENSE
+License blob: c6fccb3d091f14845cf241bcf9a7e0a8246075ca
+
+MIT License
+
+Copyright (c) 2026 Alexander Tarashansky, OpenEvidence
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

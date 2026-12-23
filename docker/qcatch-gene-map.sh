@@ -25,6 +25,11 @@ Pass DIR/ID/gene-map.tsv explicitly to qcatch --gene_id2name_file.
 EOF
 }
 mode=${1:---help}
+guard=/opt/alevin-fry/share/resource-guard.py
+if [ "$mode" = prepare ] && [ "${_TAF_IMPORT_PID:-}" != "$$" ]; then
+    exec python3 -I -S "$guard" start "$0" "$@"
+fi
+unset _TAF_IMPORT_PID
 case "$mode" in --help|-h) usage; exit 0;; prepare|verify) shift;; *) usage >&2; exit 2;; esac
 root= id= input= expected= notice= source= reviewed=0 group_read=0 dry_run=0
 while [ "$#" -gt 0 ]; do
@@ -133,16 +138,38 @@ if [ "$dry_run" -eq 1 ]; then
     printf 'dry-run: would verify/copy to %s; no files changed\n' "$final"
     exit 0
 fi
-stage= stage_identity= lock_identity= interrupted=0
 lock="$root/.$id.lock"
-identity() { stat -c '%d:%i' -- "$1"; }
+lock_held=0 stage_name= stage= interrupted=0
+# A bind mount can assign a new inode number between two independent
+# lookups. Hold each directory open and compare the name to that live
+# object. Never follow a replacement link, break a stale lock or sweep a root.
+owned_dir() {
+    [ ! -L "$1" ] && [ -d "$1" ] && [ "$1" -ef "/proc/self/fd/$2" ]
+}
+discard_stage() {
+    # A signal may have arrived immediately after atomic promotion.
+    if owned_dir "$final" 9; then return 0; fi
+    [ -n "$stage" ] && owned_dir "$stage_name" 9 || return 1
+    rm -f -- "$stage/gene-map.tsv" "$stage/LICENSE" "$stage/resource.tsv" \
+        "$stage/SHA256SUMS" "$stage/READY" || return 1
+    owned_dir "$stage_name" 9 && rmdir -- "$stage_name"
+}
 cleanup() {
-    # Only this transaction's unchanged endpoints belong to us. Never sweep
-    # old staging directories or follow a replaced endpoint outside the root.
-    if [ -n "$stage_identity" ] && [ -d "$stage" ] && [ ! -L "$stage" ] &&
-       [ "$(identity "$stage")" = "$stage_identity" ]; then rm -rf -- "$stage"; fi
-    if [ -n "$lock_identity" ] && [ -d "$lock" ] && [ ! -L "$lock" ] &&
-       [ "$(identity "$lock")" = "$lock_identity" ]; then rmdir -- "$lock"; fi
+    status=$?
+    trap - EXIT
+    trap '' INT TERM
+    failed=0
+    if [ -n "$stage_name" ] && ! discard_stage; then
+        printf 'cannot safely remove staging directory: %s\n' "$stage_name" >&2
+        failed=1
+    fi
+    if [ "$lock_held" -eq 1 ] && ! { owned_dir "$lock" 8 && rmdir -- "$lock"; }; then
+        printf 'cannot safely release resource lock: %s\n' "$lock" >&2
+        failed=1
+    fi
+    [ "$status" -eq 0 ] || exit "$status"
+    [ "$failed" -eq 0 ] || exit 1
+    printf '%s\n' "$result"
 }
 trap cleanup EXIT
 # Defer termination across endpoint creation and ownership capture. Otherwise a
@@ -150,26 +177,39 @@ trap cleanup EXIT
 trap 'interrupted=130' INT
 trap 'interrupted=143' TERM
 umask 077
+# Observe each name before creation. A successful mkdir alone gives no
+# handle, so a directory substituted before open must never enter cleanup.
+python3 -I -S "$guard" watch "$root" || die 'cannot watch resource root'
 mkdir -- "$lock" 2>/dev/null || die 'resource locked or root not writable; do not remove another live import lock'
-lock_identity=$(identity "$lock")
+[ ! -L "$lock" ] && [ -d "$lock" ] || die 'resource lock changed'
+exec 8< "$lock"
+python3 -I -S "$guard" confirm "$lock" || die "cannot safely claim lock: $lock"
+lock_held=1
 [ "$interrupted" -eq 0 ] || exit "$interrupted"
 trap 'exit 130' INT
 trap 'exit 143' TERM
+owned_dir "$lock" 8 || die 'resource lock changed'
 if [ -e "$final" ] || [ -L "$final" ]; then
     verify "$final"
     [ "$(hash "$final/LICENSE")" = "$notice_sha" ] || die 'existing ID has a different license notice'
     grep -Fx "$(printf 'source\t%s' "$source")" "$final/resource.tsv" >/dev/null || die 'existing ID has a different source'
     grep -Fx "$(printf 'access\t%s' "$access")" "$final/resource.tsv" >/dev/null || die 'existing ID has a different access scope'
-    printf 'already complete: %s (unchanged)\n' "$final"
+    result="already complete: $final (unchanged)"
     exit 0
 fi
 trap 'interrupted=130' INT
 trap 'interrupted=143' TERM
-stage=$(mktemp -d "$root/.$id.stage.XXXXXX")
-stage_identity=$(identity "$stage")
+new_stage=$(mktemp -d "$root/.$id.stage.XXXXXX")
+[ ! -L "$new_stage" ] && [ -d "$new_stage" ] || die 'staging directory changed'
+exec 9< "$new_stage"
+python3 -I -S "$guard" confirm "$new_stage" || die "cannot safely claim stage: $new_stage"
+stage_name=$new_stage
+# Direct writes to the pinned directory even if its pathname changes.
+stage=/proc/self/fd/9/.
 [ "$interrupted" -eq 0 ] || exit "$interrupted"
 trap 'exit 130' INT
 trap 'exit 143' TERM
+owned_dir "$stage_name" 9 || die 'staging directory changed'
 cp -- "$input" "$stage/gene-map.tsv"
 cp -- "$notice" "$stage/LICENSE"
 [ "$(hash "$stage/gene-map.tsv")" = "$expected" ] || die 'source changed during copy'
@@ -185,7 +225,8 @@ chgrp -- "$root_gid" "$stage" "$stage"/*
 chmod "$file_mode" "$stage"/*
 chmod "$dir_mode" "$stage"
 verify "$stage"
-mv -T -n -- "$stage" "$final"
-[ ! -e "$stage" ] || die 'destination appeared during import; refusing overwrite'
-stage= stage_identity=
-printf 'prepared: %s/gene-map.tsv\n' "$final"
+owned_dir "$lock" 8 && owned_dir "$stage_name" 9 || die 'resource lock or staging directory changed'
+mv -T -n -- "$stage_name" "$final"
+owned_dir "$final" 9 || die 'destination appeared during import; refusing overwrite'
+stage_name=
+result="prepared: $final/gene-map.tsv"

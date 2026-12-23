@@ -67,9 +67,13 @@ def run(root, full):
                '--file', str(source / 'genes.tsv'), '--sha256', hashes['genes.tsv'], '--license-file', str(notice),
                '--source', 'urn:taffish:synthetic-gene-map-v1', '--rights-reviewed']
     call('prepare-map', prepare)
-    ready_sha = hashlib.sha256((resources / 'synthetic-v1/READY').read_bytes()).hexdigest()
-    call('idempotent-map', prepare)
-    assert ready_sha == hashlib.sha256((resources / 'synthetic-v1/READY').read_bytes()).hexdigest()
+    def inventory():
+        assert sorted(p.name for p in resources.iterdir()) == ['synthetic-v1']
+        return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (resources / 'synthetic-v1').iterdir()}
+    saved = inventory()
+    for attempt in range(4):
+        call(f'idempotent-map-{attempt}', prepare)
+        assert saved == inventory()
     call('verify-map', ['qcatch-gene-map', 'verify', '--resource-root', str(resources), '--id', 'synthetic-v1'])
     report = root / 'native report'
     command = ['qcatch', '--input', str(quant), '--output', str(report), '--gene_id2name_file', str(resources / 'synthetic-v1/gene-map.tsv'),

@@ -1,10 +1,10 @@
 # The base digest fixes runtime bytes, not their future registry availability.
 # Recover unavailable inputs from verified official bytes; never bypass checksums.
-ARG ALEVIN_FRY_VERSION=0.19.0
-ARG ALEVIN_FRY_TAG=v0.19.0
-ARG ALEVIN_FRY_COMMIT=1117219ec9cbd070293df0a329a37d9fc44be44a
-ARG ALEVIN_FRY_AMD64_SHA256=fb3e5ea646f4582bf550a91f25c2d5446a26b40caca2fe04a96780760c11d52c
-ARG ALEVIN_FRY_ARM64_SHA256=b17b48f6fb14f1d35f3c3be2edecc18153422face40f586c65234df05e15c2b3
+ARG ALEVIN_FRY_VERSION=0.20.0
+ARG ALEVIN_FRY_TAG=v0.20.0
+ARG ALEVIN_FRY_COMMIT=8ee41e4ffa745a7d390fd7325b2d4dd72526fc66
+ARG ALEVIN_FRY_AMD64_SHA256=ed98cb8b62c71041c6a5c3fe38e33a252dcc0aa2434395076aee496e6b80b6ef
+ARG ALEVIN_FRY_ARM64_SHA256=0113ed8e85ab80e7ff8f88f6122fdf18fa5edc2425ca5d80c666cd1acc433647
 ARG DEBIAN_BASE_DIGEST=sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241
 
 FROM debian:12-slim@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241 AS fetch
@@ -97,6 +97,7 @@ RUN set -eux; \
     fi
 
 # Preserve complete, unmodified QCatch source with the mixed-license notice.
+# PyPI can withdraw the sdist. Restore only bytes matching the approved SHA256.
 RUN mkdir -p /opt/alevin-fry/share/sources && \
     curl --retry 5 --retry-all-errors -fsSL \
       https://files.pythonhosted.org/packages/bb/64/dce16ffa467a9760a3c4f6e4ec54d81354fe4902be6d7bb1080e1b8165c5/qcatch-0.2.14.tar.gz \
@@ -133,6 +134,7 @@ RUN --mount=type=cache,id=qcatch-pip-${TARGETARCH},target=/root/.cache/pip \
     rm -rf /tmp/qcatch-locks
 COPY docker/qcatch-assets.json docker/fetch-qcatch-assets.py /tmp/qcatch-fetch/
 # CDN URLs may disappear; assets.json records fixed versions and content hashes.
+# Restore identical assets or review replacement URLs, hashes and notices together.
 RUN python3 /tmp/qcatch-fetch/fetch-qcatch-assets.py /tmp/qcatch-fetch/qcatch-assets.json \
       /opt/alevin-fry/share/qcatch-assets && rm -rf /tmp/qcatch-fetch
 
@@ -153,6 +155,7 @@ ENV PATH=/opt/alevin-fry/bin:/opt/qcatch/bin:/usr/local/sbin:/usr/local/bin:/usr
 
 COPY --from=fetch /opt/alevin-fry /opt/alevin-fry
 COPY docker/alevin-fry-smoke.sh /opt/alevin-fry/share/testdata/alevin-fry-smoke.sh
+COPY docker/resource-guard.py /opt/alevin-fry/share/resource-guard.py
 COPY docker/alevin-fry-allowlist.sh /opt/alevin-fry/bin/alevin-fry-allowlist
 COPY THIRD_PARTY_LICENSES /opt/alevin-fry/share/licenses/THIRD_PARTY_LICENSES
 COPY docker/licenses/ /opt/alevin-fry/share/licenses/qcatch/
@@ -167,7 +170,7 @@ RUN set -eux; \
       /opt/alevin-fry/share/testdata /opt/alevin-fry/share/licenses \
       /opt/alevin-fry/share/licenses/alevin-fry /opt/alevin-fry/share/doc \
       /opt/alevin-fry/share/doc/alevin-fry; \
-    chmod 0644 /opt/alevin-fry/share/licenses/THIRD_PARTY_LICENSES; \
+    chmod 0644 /opt/alevin-fry/share/resource-guard.py /opt/alevin-fry/share/licenses/THIRD_PARTY_LICENSES; \
     ln -s /opt/alevin-fry/bin/alevin-fry /usr/local/bin/alevin-fry; \
     chmod 0755 /opt/alevin-fry/share/testdata/alevin-fry-smoke.sh; \
     chmod 0755 /opt/alevin-fry/bin/alevin-fry-allowlist; \

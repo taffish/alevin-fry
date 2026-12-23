@@ -2,7 +2,7 @@
 set -eu
 
 AF=/opt/alevin-fry/bin/alevin-fry
-EXPECTED_VERSION=0.19.0
+EXPECTED_VERSION=0.20.0
 MODE=${1:-}
 TMP_ROOT=${2:-/tmp}
 
@@ -41,7 +41,7 @@ identity_check() {
     test -s /opt/alevin-fry/share/doc/alevin-fry/CHANGELOG.md
     grep -Fx "upstream_version=${EXPECTED_VERSION}" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
-    grep -Fx "upstream_commit=1117219ec9cbd070293df0a329a37d9fc44be44a" \
+    grep -Fx "upstream_commit=8ee41e4ffa745a7d390fd7325b2d4dd72526fc66" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
     grep -E '^target_arch=(amd64|arm64)$' \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
@@ -74,6 +74,10 @@ quick_interfaces_check() {
 interfaces_check() {
     help_file="${TMP_ROOT%/}/taf-alevin-fry-help-$$.txt"
     check_help "Process RAD files from the command line"
+    check_help "--write-filtered-mtx" call-cells
+    check_help "molecule-lbf" generate-permit-list
+    check_help "--umi-saturation-correction" quant
+    check_help "--probe-mtx" quant-probe
     check_help "--sample-bc-list" generate-permit-list
     check_help "--sample-bc-correction" generate-permit-list
     check_help "--cell-bc-correction" generate-permit-list
@@ -228,7 +232,7 @@ rna_check() {
     run_logged "$work/quant.log" \
         "$AF" quant -i "$work/permit" -m "$work/t2g.tsv" \
             -o "$work/quant" -r parsimony -t 2 \
-            --dump-eqclasses --use-mtx
+            --dump-eqclasses --small-thresh 0 --use-mtx
     test -s "$work/quant/alevin/quants_mat.mtx"
     test -s "$work/quant/alevin/quants_mat_rows.txt"
     test -s "$work/quant/alevin/quants_mat_cols.txt"
@@ -240,7 +244,7 @@ rna_check() {
     grep -Fx 'geneB' "$work/quant/alevin/quants_mat_cols.txt" >/dev/null
     grep -F 'matrix coordinate real general' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
     grep -F '1 3 3' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
-    grep -F '"version_str": "0.19.0"' "$work/quant/quant.json" >/dev/null
+    grep -F '"version_str": "0.20.0"' "$work/quant/quant.json" >/dev/null
     run_logged "$work/infer-from-quant.log" \
         "$AF" infer -c "$work/quant/alevin/geqc_counts.mtx" \
             -e "$work/quant/alevin/gene_eqclass.txt.gz" \
@@ -252,6 +256,28 @@ rna_check() {
         "$work/infer-from-quant/quants_mat_rows.txt" >/dev/null
     grep -Fx 'geneA' "$work/infer-from-quant/quants_mat_cols.txt" >/dev/null
     grep -Fx 'geneB' "$work/infer-from-quant/quants_mat_cols.txt" >/dev/null
+    # A zero exit and matching labels alone can mask missing equivalence counts.
+    python3 - "$work" <<'PYCOUNT'
+from pathlib import Path
+import math
+import sys
+
+root = Path(sys.argv[1])
+totals = []
+for name in ('quant/alevin/quants_mat.mtx', 'quant/alevin/geqc_counts.mtx',
+             'infer-from-quant/quants_mat.mtx'):
+    rows = [s.split() for s in (root / name).read_text().splitlines() if s and not s.startswith('%')]
+    m, n, nnz = map(int, rows[0])
+    if m != 1 or nnz != len(rows) - 1 or not all(
+            int(r) == 1 and 1 <= int(c) <= n and float(v) > 0 for r, c, v in rows[1:]):
+        raise SystemExit('Unexpected one-cell matrix: ' + name)
+    totals.append(sum(float(v) for r, c, v in rows[1:]))
+# r5 has one UMI tied across tx1 and tx2. Parsimony counts six unique
+# UMIs. The full equivalence table and EM inference also include the tie.
+if not all(math.isclose(x, expected, rel_tol=1e-5)
+           for x, expected in zip(totals, (6, 7, 7))):
+    raise SystemExit('Incomplete one-cell export or inference: ' + str(totals))
+PYCOUNT
     rm -rf "$work"
 }
 
@@ -453,8 +479,13 @@ allowlist_check() {
     run_logged "$work/dry-run.log" alevin-fry-allowlist "$@" --dry-run
     test ! -e "$work/root/local-test-v1"
     run_logged "$work/prepare.log" alevin-fry-allowlist "$@"
-    run_logged "$work/again.log" alevin-fry-allowlist "$@"
-    grep -F 'already complete' "$work/again.log" >/dev/null
+    saved=$(sha256sum "$work/root/local-test-v1/"*)
+    for attempt in 1 2 3 4; do
+        run_logged "$work/again-$attempt.log" alevin-fry-allowlist "$@"
+        grep -F 'already complete' "$work/again-$attempt.log" >/dev/null
+        test "$(sha256sum "$work/root/local-test-v1/"*)" = "$saved"
+        test "$(ls -A "$work/root")" = local-test-v1
+    done
     run_logged "$work/verify.log" alevin-fry-allowlist verify \
         --resource-root "$work/root" --id local-test-v1 --sha256 "$sum"
     test "$(stat -c %a "$work/root/local-test-v1")" = 750
@@ -494,7 +525,7 @@ release019_check() {
     [ "$(tail -c 4 "$work/umi/alevin/molecules.parquet")" = PAR1 ]
     # A 0.18 GPL must be refused, not silently used with a new collation.
     cp "$work/permit/generate_permit_list.json" "$work/gpl-backup.json"
-    sed 's/0.19.0/0.18.3/g' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json"
+    sed 's/0.20.0/0.18.3/g' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json"
     if "$AF" collate -i "$work/permit" -r "$work/map" -t 2 > "$work/old-version.log" 2>&1; then
         fail 'old major.minor permit output was accepted'
     fi
@@ -508,7 +539,34 @@ release019_check() {
     test ! -e "$work/bad-probe/quant.json"
 }
 
+release020_check() {
+    work="$TMP_ROOT/release020"
+    mkdir -p "$work/map"
+    make_large_sam "$work/reads.sam"
+    run_logged "$work/convert.log" "$AF" convert -b "$work/reads.sam" -o "$work/map/map.rad" -t 2
+    run_logged "$work/gpl.log" "$AF" generate-permit-list -i "$work/map" -d fw \
+        -o "$work/permit" -f 1 --cell-bc-correction molecule-lbf -t 2
+    grep -F '"merged_barcodes":' "$work/permit/generate_permit_list.json" >/dev/null
+    run_logged "$work/collate.log" "$AF" collate -i "$work/permit" -r "$work/map" -t 2 --compress
+    printf 'tx1\tgeneA\ntx2\tgeneB\n' > "$work/t2g.tsv"
+    run_logged "$work/quant.log" "$AF" quant -i "$work/permit" -m "$work/t2g.tsv" \
+        -o "$work/quant" -r cr-like-em --umi-saturation-correction auto --use-mtx -t 2
+    check_matrix "$work/quant/alevin/quants_mat.mtx" 1 2
+    grep -F '"umi_saturation_correction":' "$work/quant/quant.json" >/dev/null
+    run_logged "$work/call.log" "$AF" call-cells -i "$work/quant" -o "$work/calls" \
+        --write-filtered-mtx -t 2
+    grep -F '"n_barcodes_total": 1' "$work/calls/call_cells.json" >/dev/null
+    awk 'NR==2 && $1=="AAAAAAAAAAAAAAAA" && $2>0 && NF==10 {ok=1}
+         END {if (NR!=2 || !ok) exit 1}' "$work/calls/cell_calls.tsv"
+    cmp "$work/calls/called_barcodes.txt" "$work/calls/alevin/quants_mat_rows.txt"
+    cmp "$work/quant/alevin/quants_mat_cols.txt" "$work/calls/alevin/quants_mat_cols.txt"
+    check_matrix "$work/calls/alevin/quants_mat.mtx" "$(wc -l <"$work/calls/called_barcodes.txt")" 2
+}
+
 case "$MODE" in
+    release020)
+        release020_check
+        ;;
     release019)
         release019_check
         ;;
@@ -545,7 +603,7 @@ case "$MODE" in
         allowlist_check
         ;;
     *)
-        fail "usage: $0 {buildtime|identity|interfaces|rad|rna|tiny|infer|streaming|chunks|allowlist|release019} [tmp-root]"
+        fail "usage: $0 {buildtime|identity|interfaces|rad|rna|tiny|infer|streaming|chunks|allowlist|release019|release020} [tmp-root]"
         ;;
 esac
 
