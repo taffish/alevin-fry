@@ -2,7 +2,7 @@
 set -eu
 
 AF=/opt/alevin-fry/bin/alevin-fry
-EXPECTED_VERSION=0.20.0
+EXPECTED_VERSION=0.21.0
 MODE=${1:-}
 TMP_ROOT=${2:-/tmp}
 
@@ -41,7 +41,7 @@ identity_check() {
     test -s /opt/alevin-fry/share/doc/alevin-fry/CHANGELOG.md
     grep -Fx "upstream_version=${EXPECTED_VERSION}" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
-    grep -Fx "upstream_commit=8ee41e4ffa745a7d390fd7325b2d4dd72526fc66" \
+    grep -Fx "upstream_commit=6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
     grep -E '^target_arch=(amd64|arm64)$' \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
@@ -75,6 +75,10 @@ interfaces_check() {
     help_file="${TMP_ROOT%/}/taf-alevin-fry-help-$$.txt"
     check_help "Process RAD files from the command line"
     check_help "--write-filtered-mtx" call-cells
+    check_help "--method" call-cells
+    check_help "--force" call-cells
+    check_help "--use-nuclear-fraction" call-cells
+    check_help "--no-per-sample" call-cells
     check_help "molecule-lbf" generate-permit-list
     check_help "--umi-saturation-correction" quant
     check_help "--probe-mtx" quant-probe
@@ -244,7 +248,7 @@ rna_check() {
     grep -Fx 'geneB' "$work/quant/alevin/quants_mat_cols.txt" >/dev/null
     grep -F 'matrix coordinate real general' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
     grep -F '1 3 3' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
-    grep -F '"version_str": "0.20.0"' "$work/quant/quant.json" >/dev/null
+    grep -F '"version_str": "0.21.0"' "$work/quant/quant.json" >/dev/null
     run_logged "$work/infer-from-quant.log" \
         "$AF" infer -c "$work/quant/alevin/geqc_counts.mtx" \
             -e "$work/quant/alevin/gene_eqclass.txt.gz" \
@@ -525,7 +529,7 @@ release019_check() {
     [ "$(tail -c 4 "$work/umi/alevin/molecules.parquet")" = PAR1 ]
     # A 0.18 GPL must be refused, not silently used with a new collation.
     cp "$work/permit/generate_permit_list.json" "$work/gpl-backup.json"
-    sed 's/0.20.0/0.18.3/g' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json"
+    sed 's/0[.]21[.]0/0.18.3/g' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json"
     if "$AF" collate -i "$work/permit" -r "$work/map" -t 2 > "$work/old-version.log" 2>&1; then
         fail 'old major.minor permit output was accepted'
     fi
@@ -555,12 +559,28 @@ release020_check() {
     grep -F '"umi_saturation_correction":' "$work/quant/quant.json" >/dev/null
     run_logged "$work/call.log" "$AF" call-cells -i "$work/quant" -o "$work/calls" \
         --write-filtered-mtx -t 2
+    # With an independent quant output, no explicit permit-list metadata
+    # is present. Check the new default on a synthetic, uninformative row.
+    grep -F '"method": "joint"' "$work/calls/call_cells.json" >/dev/null
+    grep -F '"forced": false' "$work/calls/call_cells.json" >/dev/null
     grep -F '"n_barcodes_total": 1' "$work/calls/call_cells.json" >/dev/null
     awk 'NR==2 && $1=="AAAAAAAAAAAAAAAA" && $2>0 && NF==10 {ok=1}
          END {if (NR!=2 || !ok) exit 1}' "$work/calls/cell_calls.tsv"
     cmp "$work/calls/called_barcodes.txt" "$work/calls/alevin/quants_mat_rows.txt"
     cmp "$work/quant/alevin/quants_mat_cols.txt" "$work/calls/alevin/quants_mat_cols.txt"
     check_matrix "$work/calls/alevin/quants_mat.mtx" "$(wc -l <"$work/calls/called_barcodes.txt")" 2
+    cp "$work/permit/generate_permit_list.json" "$work/quant/generate_permit_list.json"
+    if "$AF" call-cells -i "$work/quant" -o "$work/refused" -t 2 >"$work/refused.log" 2>&1; then
+        fail 'pre-filtered input was accepted without an explicit override'
+    fi
+    grep -F 'pre-filtered permit list' "$work/refused.log" >/dev/null
+    test ! -e "$work/refused/call_cells.json"
+    run_logged "$work/forced.log" "$AF" call-cells -i "$work/quant" -o "$work/forced" \
+        --method zipf-bhatt --force -t 2
+    grep -F '"method": "zipf-bhatt"' "$work/forced/call_cells.json" >/dev/null
+    grep -F '"forced": true' "$work/forced/call_cells.json" >/dev/null
+    grep -F '"prefiltered_input_detected": true' "$work/forced/call_cells.json" >/dev/null
+    grep -F 'pre-filtered permit list' "$work/forced/call_cells.json" >/dev/null
 }
 
 case "$MODE" in

@@ -1,7 +1,7 @@
 [package]
 name = "alevin-fry"
 kind = "tool"
-version = "0.20.0"
+version = "0.21.0"
 release = 1
 license = "Apache-2.0"
 main = "src/main.taf"
@@ -17,7 +17,7 @@ pipe = true
 command_mode = true
 
 [container]
-image = "ghcr.io/taffish/alevin-fry:0.20.0-r1"
+image = "ghcr.io/taffish/alevin-fry:0.21.0-r1"
 dockerfile = "docker/Dockerfile"
 build_platforms = "linux/amd64,linux/arm64"
 
@@ -25,7 +25,7 @@ build_platforms = "linux/amd64,linux/arm64"
 domain = "bio"
 categories = ["single-cell", "single-nucleus", "transcriptomics", "gene-expression", "chromatin-accessibility"]
 keywords = ["alevin-fry", "scRNA-seq", "snRNA-seq", "scATAC-seq", "RAD", "cell barcode", "UMI", "USA mode", "RNA velocity", "quantification"]
-description = "Alevin-fry 0.20.0 for RAD processing, barcode correction, sc/snRNA-seq quantification, cell calling, equivalence-class inference and scATAC-seq processing, with QCatch 0.2.14 for offline QC reports."
+description = "Alevin-fry 0.21.0 for RAD processing, barcode correction, sc/snRNA-seq quantification, cell calling, equivalence-class inference and scATAC-seq processing, with QCatch 0.2.14 for offline QC reports."
 
 [upstream]
 name = "alevin-fry"
@@ -33,10 +33,10 @@ type = "github"
 repo = "COMBINE-lab/alevin-fry"
 homepage = "https://github.com/COMBINE-lab/alevin-fry"
 manual = "https://alevin-fry.readthedocs.io/en/latest/"
-release_url = "https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.20.0"
-downloads = "https://github.com/COMBINE-lab/alevin-fry/releases/download/v0.20.0/alevin-fry-x86_64-unknown-linux-gnu.tar.xz; https://github.com/COMBINE-lab/alevin-fry/releases/download/v0.20.0/alevin-fry-aarch64-unknown-linux-gnu.tar.xz"
-version = "0.20.0"
-commit = "8ee41e4ffa745a7d390fd7325b2d4dd72526fc66"
+release_url = "https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.0"
+downloads = "https://github.com/COMBINE-lab/alevin-fry/releases/download/v0.21.0/alevin-fry-x86_64-unknown-linux-gnu.tar.xz; https://github.com/COMBINE-lab/alevin-fry/releases/download/v0.21.0/alevin-fry-aarch64-unknown-linux-gnu.tar.xz"
+version = "0.21.0"
+commit = "6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e"
 license = "BSD-3-Clause"
 description = "Memory-frugal processing and quantification of single-cell and single-nucleus RNA-seq data, with RAD utilities and scATAC-seq processing interfaces."
 citation = "He D, Zakeri M, Sarkar H, Soneson C, Srivastava A, Patro R. Alevin-fry unlocks rapid, accurate and memory-frugal quantification of single-cell RNA-seq data. Nature Methods. 2022;19:316-322."
