@@ -1,498 +1,28 @@
 # alevin-fry
 
-`alevin-fry` packages the official alevin-fry command-line program for
-TAFFISH. Alevin-fry processes RAD mappings into barcode permit lists,
-collated records and single-cell or single-nucleus count matrices. The same
-binary also provides conversion, inspection, equivalence-class inference and
-scATAC-seq RAD-processing interfaces. The image additionally includes the
-independent upstream QCatch 0.2.14 QC/report application and an offline HTML packer.
+alevin-fry turns RAD mappings into count matrices for single-cell and single-nucleus RNA sequencing.
 
-## Package Identity
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-- Name: `alevin-fry`
-- Command: `taf-alevin-fry`
-- Kind: `tool`
-- TAFFISH version: `0.21.0-r1`
-- Container image: `ghcr.io/taffish/alevin-fry:0.21.0-r1`
-- Upstream release: [`v0.21.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.0)
-- Upstream commit: `6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e`
-- Runtime version: `alevin-fry 0.21.0`
-- Native platforms: `linux/amd64`, `linux/arm64`
-- TAFFISH app license: `Apache-2.0`
-- Upstream license: `BSD-3-Clause`
+**TAFFISH Tool** · `alevin-fry` · `0.21.0-r1` · [Upstream](https://github.com/COMBINE-lab/alevin-fry) · [TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.0-r1/)
 
-The image uses the official architecture-specific GitHub release binary. The
-release archives are pinned by SHA256:
-
-| Platform | Release asset SHA256 |
-| --- | --- |
-| `linux/amd64` | `84e5e46c9091ff265e13a28440986f5d6cea6c8945affc726dd3d18e7e746b4a` |
-| `linux/arm64` | `aa04480076c06624919d4574c80069d001d66cf4ca58717664ab686687df21d8` |
+**[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
 ## Installation
 
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
+
+Container platforms: `linux/amd64`, `linux/arm64`.
+
 ```sh
 taf update
-taf install alevin-fry
+taf install alevin-fry 0.21.0-r1
 ```
 
-For local validation before publication, use `taf install --from .` in this app directory.
+## Data and Databases
 
-## Scope
-
-This app exposes the upstream `v0.21.0` command surface:
-
-- `generate-permit-list` with knee, expected-cell, forced-cell, explicit and
-  unfiltered barcode-list modes
-- deterministic `unique` or abundance-weighted `frequency` cell-barcode
-  correction across ordinary RNA filtering modes, multi-sample RNA and ATAC
-- optional single-sample `molecule-lbf` cell-barcode correction without a list
-- optional short-UMI saturation correction and post-quantification `call-cells`
-- exact, unique or frequency sample-barcode correction for assays such as 10x
-  Flex, with explicit neighbourhood and confidence controls
-- a versioned `correction_plan.bin` handoff consumed by collation and ATAC
-  sorting, with a compatibility fallback for a missing plan within a compatible version
-- bounded, optionally compressed `collate` processing with `--memory-limit`
-- per-chunk LZ4 collation, chunk-offset indexes and automatic parallel RAD reading
-- `quant` with trivial, Cell Ranger-like, parsimony and EM resolutions
-- explicit `--small-thresh` control and JSON provenance for the tiny-cell
-  winner-take-all optimization
-- standard gene-count and unspliced/spliced/ambiguous (USA) quantification
-- bootstrap summary statistics, single-sample barcode subsets and
-  equivalence-class dumps, with the output checks below
-- one combined matrix for multi-sample RAD input, with `<sample>_<barcode>` rows
-- RAD v1 and role-annotated RAD v2 input
-- explicit `quant-probe` for probe-set references, optional probe matrix and
-  `--dump-molecules` Parquet output
-- `infer` directly from the real-valued equivalence-class matrix written by
-  `quant --dump-eqclasses`, with integer-matrix backward compatibility
-- `convert` from queryname-grouped SAM/BAM with `CR` and `UR` tags to RAD
-- `view` for RAD headers and records
-- supported `atac generate-permit-list` and `atac sort` processing
-
-This app does not map FASTQ reads, build a transcriptome index, choose a
-chemistry or create a splici reference. QCatch is a separate downstream analysis
-stage, not an alevin-fry subcommand. Its native cell calling, optional doublet
-detection and dimensionality reduction are unchanged; their scientific choices
-remain the user's responsibility.
-
-## Container Contents
-
-- `alevin-fry`: the official upstream Rust executable
-- upstream README, changelog and BSD-3-Clause license
-- release asset URL, checksum, commit and target-architecture provenance
-- checksum-pinned Python 3.11 / Debian Bookworm runtime base
-- QCatch 0.2.14 with architecture-specific hash-locked wheels; no host Python needed
-- `qcatch`: local-input guard plus the unmodified QCatch console program
-- `qcatch-offline`: explicit standalone copy of a native QCatch HTML report
-- `qcatch-gene-map`: rights-reviewed, checksum-verified local mapping import
-- deterministic offline smoke fixtures generated at runtime
-- `alevin-fry-allowlist`: offline, checksum-verified preparation of user-acquired
-  technology allowlists; no downloader or automatic license acceptance
-
-The final image contains no compiler, Cargo cache, build tree, database,
-reference, model or package-manager cache. QCatch's Python sources and complete
-source archive are retained for its license obligations. The alevin-fry executable
-has no helper process or runtime network dependency.
-
-## Command Mode
-
-The names `quant`, `collate`, `infer` and the other operations are alevin-fry
-subcommands, not separate executables. Use the explicit packaged command form:
-
-```sh
-taf-alevin-fry alevin-fry quant ...
-taf-alevin-fry alevin-fry atac sort ...
-```
-
-Without the second `alevin-fry`, TAFFISH automatic command mode may interpret
-the subcommand as another executable. Wrapper and upstream help are distinct:
-
-```sh
-taf-alevin-fry --help
-taf-alevin-fry --version
-taf-alevin-fry -- --help
-taf-alevin-fry alevin-fry --version
-taf-alevin-fry alevin-fry quant --help
-```
-
-Command mode re-parses a shell command. Retain literal inner quotes around
-paths with spaces, for example
-`taf-alevin-fry alevin-fry view -r "'mapped reads/map.rad'" -H`.
-For shell fragments with expansions, run a reviewed script file to avoid
-expanding expressions on the host.
-The current wrapper's read-only bind and spaced input/output paths are tested
-with this syntax. Docker defaults may run as container root; choose an
-ordinary-user policy when required: Docker `--user UID:GID`, Podman
-`--userns keep-id --user UID:GID` in the corresponding `TAFFISH_*_RUN_ARGS`.
-Apptainer runs under the calling user's site permissions.
-
-## Before upgrading
-
-Regenerate permit lists created with 0.20.x or earlier. RNA `collate`, ATAC
-`collate` and ATAC `sort` check the generating major and minor version.
-Start with fresh writable directories. A failed rerun can leave stale success
-metadata. Keep mapping inputs and original matrices read-only.
-
-**Protect the input to `call-cells`.** Using `--write-filtered-mtx` with the same
-input and output directory, or a link that resolves both `alevin/` directories
-to the same place, can overwrite the original matrix and row labels and still
-exit zero. The unmodified binary truncates the output while reading the input.
-Use separate, new physical destinations, reject links to the originals and
-keep a read-only backup. Do not reuse an output directory. A late failure
-can leave new calls beside old files. Check the exit status, JSON and all
-matrix and label files before consuming the results.
-
-## RNA Workflow
-
-A typical RNA path starts from a mapper-produced directory containing
-`map.rad`:
-
-```sh
-taf-alevin-fry alevin-fry generate-permit-list \
-  -i af-map -d fw -o af-permit -k -t 8
-
-taf-alevin-fry alevin-fry collate \
-  -i af-permit -r af-map -t 8 --compress
-
-taf-alevin-fry alevin-fry quant \
-  -i af-permit -m transcript-to-gene.tsv -o af-quant \
-  -r cr-like-em -t 8 --use-mtx
-```
-
-`collate` has no output-directory option; it writes its collated RAD and
-`collate.json` into the permit-list directory. Use `--memory-limit 2GiB` (or
-another explicit byte size) to bound its buffer budget; `--max-records` is a
-hidden compatibility option rather than the recommended resource control.
-
-Since 0.18.3, `--compress` (or `--compress lz4`) produces per-chunk LZ4
-compression inside `map.collated.rad`; omitting it produces uncompressed RAD.
-Both forms can have an adjacent `map.collated.rad.chunkidx`. Keep the RAD
-and its matching index together. For full input, `quant` and `quant-probe`
-can use this index for parallel reading. They can use a single reader if
-the index is missing, ends early while reading offsets, or has a detectable
-mismatch such as an end offset that differs from the RAD file size.
-Other damage can cause an abnormal exit and leave partial files.
-
-If you doubt the index, regenerate the pair by running `collate` in a
-fresh permit directory. With a verified RAD you can also bypass the index
-by setting `AF_RAD_READERS=1` inside the container. Use a fresh output
-directory, check the exit status and `quant.json`, and verify matrix
-dimensions and counts by row and column label. Discard incomplete results.
-The following command selects one reader on any backend.
-
-```sh
-taf-alevin-fry env AF_RAD_READERS=1 alevin-fry quant \
-  -i af-permit -m transcript-to-gene.tsv -o af-quant-serial \
-  -r cr-like-em -t 8 --use-mtx
-```
-
-Older whole-file Snappy `map.collated.rad.sz` remains readable, but is not
-seekable by the new parallel reader. Use a fresh permit directory rather
-than mixing new `.rad` output and a stale `.rad.sz`: the legacy file takes
-precedence when both exist. `--compress zstd` requires upstream's optional
-`zstd` build feature, which the official binaries packaged here do not enable;
-use LZ4 or uncompressed output. This app does not alter upstream build features.
-
-**Check each row of an equivalence-class export.** In 0.21.0, both `quant`
-and `quant-probe` can count cells on the small-cell fast path yet omit their
-contributions from `--dump-eqclasses`. By default this can affect eligible
-cells below 100 records. A gene-level `quant` followed by `infer` can return
-zero twice while some or all rows of the inferred matrix are zero. In a
-four-row test, all four rows went from 24 counts to zero. Checking only
-file size or total nonzero entries can miss a partial loss.
-
-For complete gene-level export, run `quant` again in a new directory with
-`--small-thresh 0` at export time. Keep both label files beside the data.
-Check every barcode against the corresponding counts before and after
-inference. The example uses unadjusted counts. Saturation correction can
-change the gene matrix after counting, so inference from the original classes
-cannot reproduce that adjustment. Probe IDs from `quant-probe` can be
-incompatible with gene-level `infer`. Keep probe exports separate.
-
-```sh
-taf-alevin-fry alevin-fry quant -i af-permit -m transcript-to-gene.tsv \
-  -o af-export -r cr-like-em -t 2 --dump-eqclasses --small-thresh 0
-taf-alevin-fry alevin-fry infer \
-  -c af-export/alevin/geqc_counts.mtx \
-  -e af-export/alevin/gene_eqclass.txt.gz \
-  -o af-infer -t 2 --use-mtx
-```
-
-The current version accepts the `real` Matrix Market file written by `quant` and
-also retains compatibility with older or third-party `integer` matrices. Keep
-the row and column label files beside `geqc_counts.mtx`.
-
-The transcript-to-gene map uses two columns for ordinary gene quantification:
-
-```text
-transcript_id<TAB>gene_id
-```
-
-Check the map before running `quant`. A three-column spliced/unspliced map
-selects USA mode and requires a compatible splici reference. USA mode rejects
-`--resolution trivial` even without class export. It also rejects bootstraps
-and `--umi-edit-dist 1` with `cr-like` or `cr-like-em`. Use a compatible
-resolution such as `cr-like-em` with its default edit distance of zero.
-Choose the orientation, permit-list strategy and resolution for your study.
-
-Since 0.17.1, eligible cells with fewer than 100 records use a fast Cell Ranger-like
-winner-take-all path by default, independent of the requested `--resolution`.
-The selected cell count and indices are recorded in `quant.json`. Pass
-`--small-thresh 0` when every cell must use the requested resolution strategy.
-In USA mode the prefer-ambiguity splicing model always uses the general path.
-
-### Barcode and UMI correction
-
-`generate-permit-list --cell-bc-correction molecule-lbf` uses evidence from
-shared target and UMI pairs. This is an optional RNA policy for a single
-barcode field with one of `-k`, `-e N` or `-f N`. It rejects an explicit
-`-b` list, an unfiltered `-u` list or multiplexed input. The default remains
-`unique`. With `molecule-lbf`, `--cell-bc-neighborhood` defaults to
-`hamming-1`. You can explicitly select `hamming-1` or
-`substitution-or-shift-1` (alias `edit-1`). Check the top-level
-`resolved_cell_bc_neighborhood` and `lbf_deconvolution` in
-`generate_permit_list.json` and retain the correction plan for collation.
-
-Both `quant` and `quant-probe` accept `--umi-saturation-correction`. It defaults
-to `off`. Mode `auto` considers UMI lengths up to eight bases and also
-checks collision pressure for longer UMIs. Mode `on` requests calibration even
-at lower pressure. With no UMI length in either the role or the file's
-`ulen` tag, `on` fails and `auto` can skip the correction. Read
-`umi_saturation_correction` in `quant.json` for the actual status, model,
-number of entries adjusted and any clipping. A null value indicates no
-calibration summary. Even with a known length, `auto` can report an inactive
-model and zero adjusted entries when collision pressure is low.
-
-With `quant-probe --probe-mtx`, active saturation correction adjusts the gene
-matrix **after** summation. Probe values remain unadjusted and can sum to less
-than the gene count. Use `off` for direct reconciliation. The Parquet output
-records resolved molecules before count correction. Align independent runs
-by the supplied barcode and feature labels because parallel row order can vary.
-
-### Call cells from unfiltered counts in 0.21.0
-
-The RNA example above uses `-k` and already filters barcodes. Skip this step
-for that example. For cell calling, start a separate run with an authorized
-unfiltered list (`generate-permit-list -u FILE`) in place of `-k`. Collate that
-permit list, then run `quant` into a new directory such as `unfiltered-quant`.
-Keep the matching `generate_permit_list.json` from that permit directory with
-the counts. A separate `quant` destination may lack the file. Check the source
-and version before copying metadata. Keep the input read-only and choose a new,
-physically separate destination.
-
-```sh
-taf-alevin-fry alevin-fry call-cells -i unfiltered-quant -o af-calls -t 2 --write-filtered-mtx
-```
-
-The new default `--method joint` combines a depth check and a compositional
-test. Existing calls without a method can give different results. Choose
-`--method zipf-bhatt` for the earlier algorithm or `--method emptydrops` for
-the alternative caller. The command accepts exactly these lowercase names.
-There is no random seed option. Compare results by barcode and feature
-labels, even for runs of the same method.
-
-**Check which settings took effect.** All three methods record the requested
-flags in `call_cells.json`. With `joint` and `zipf-bhatt`, `--no-prune` and
-`--no-rescue` disable separate stages. The default settings are `--fdr 0.01`,
-`--min-rescue-umis 20` and `--min-rescue-h2 0.15`. Their use varies by
-method. For example, `emptydrops` has no above-knee pruning stage and
-does not use the H2 cutoff. Check the summary and per-row status even on
-exit zero.
-
-- **Filtered counts.** When present, the input's `generate_permit_list.json`
-  can identify knee, expected, forced or explicit lists as filtered. The
-  program reads `gpl_options.fmeth` first and falls back to `permit-list-type`.
-  Missing, malformed or contradictory metadata can let filtered counts
-  through. A separate statistical check can reject some inputs without
-  a clear depth break. Neither check certifies unfiltered input. Verify the
-  original generation options. Prefer a new unfiltered run or skip this
-  step. Review the input before using `--force` to override a refusal.
-  Check `input_filter_method`, `forced`, `prefiltered_input_detected` and
-  `warnings`. An override cannot restore discarded rows.
-- **Sample groups.** By default, the caller reads the `sample_name` column
-  in `featureDump.txt` in row order. It can silently pool counts if the file,
-  column or expected number of entries is missing. A reordered file with
-  the right row count can assign counts to the wrong group. Check every row
-  against its sample and barcode. Verify `summary.n_samples_called`, since
-  `per_sample` reports the requested mode. Use `--no-per-sample` to pool
-  deliberately.
-- **USA diagnostics.** USA mode adds `SplicedUMIs`, `UnsplicedUMIs` and
-  `NuclearFraction` to the TSV even without `--use-nuclear-fraction`.
-  The TSV reports U / (S + U), or zero for a zero denominator. The optional
-  check in `joint` uses smoothed fractions when its input and stage
-  requirements are met. Use this flag only with valid USA counts and
-  `joint`. It can be accepted without effect for ordinary counts and other
-  methods. Across multiple groups even `summary.nuclear_fraction_used` can
-  be true for a method that never uses the flag. Check method, USA metadata,
-  group count and per-row diagnostics. If actual use matters, examine each
-  group separately. Do not infer activation from exit status or the flag.
-
-The result includes per-barcode diagnostics in `cell_calls.tsv`, selected barcodes in
-`called_barcodes.txt` (possibly empty) and settings and counts in
-`call_cells.json`. With `--write-filtered-mtx`, `af-calls/alevin/` also contains
-`quants_mat.mtx`, `quants_mat_rows.txt` and `quants_mat_cols.txt`. USA
-quantifications collapse the three feature blocks for calls while preserving
-all original columns in the filtered matrix. This step runs independently of QCatch.
-
-**Check the input first.** In this upstream version, a truncated MTX, too few
-row labels or out-of-range coordinates can silently drop counts even with exit
-zero. Missing or malformed `quant.json` can silently disable USA handling.
-Require a valid `usa_mode` value, three matching column blocks in USA mode,
-exact agreement between dimensions and label counts, the declared number of
-entries, positive in-range coordinates and valid counts. Reject damaged files.
-Compare called rows against the TSV, original matrix and final JSON. The caller
-rejects some dimension errors but does not perform all these checks.
-
-### Producing RAD Input
-
-Current upstream tutorials recommend `piscem`, usually orchestrated through
-`simpleaf`, to create compatible RAD input. Legacy Salmon alevin RAD can also
-be consumed when its format is compatible. Neither mapper is bundled here,
-because indexing, chemistry geometry, mapping and reference construction are
-independent scientific stages.
-
-Use `convert` with queryname-grouped SAM/BAM containing cell-barcode `CR`
-and UMI `UR` tags. Use a mapper for FASTQ input. The example keeps only
-the highest-scoring alignments per read, including ties. For
-`--filter_best`, **every alignment considered must have an integer `AS`
-tag**, including secondary alignments. Unmapped and supplementary records
-are skipped. If scores are missing, obtain mappings with valid scores.
-Omit the option only if you want all eligible alignments.
-
-```sh
-taf-alevin-fry alevin-fry convert \
-  -b mappings.bam -o af-map/map.rad -t 8 --filter_best
-```
-
-**Back up the original and protect it read-only.** `convert` removes and
-recreates the target before opening its input. Using the same path can
-erase a SAM or BAM file even when the command fails. A missing CR or UR tag
-or a directory as the target can cause an abnormal exit. Missing tags can
-leave an empty file. Error logs can be incomplete or empty. Choose an
-unused, physically separate filename in an existing directory.
-
-With `--filter_best`, even one missing or non-integer `AS` can cause
-`NO SCORE` and exit 1 after replacing an existing target with a nonempty
-RAD header. `view -H` can then exit zero and print reference names with
-no records. Check **the exit status of `convert` itself** and discard
-failed output. After success, use `view -r af-map/map.rad -H` and verify
-the actual alignments and their expected count, excluding header lines.
-
-## Multi-Barcode And Multi-Sample Data
-
-The 0.18 series unifies cell and sample barcode correction. Supply sample
-barcodes and select the desired policies during permit-list generation:
-
-```sh
-taf-alevin-fry alevin-fry generate-permit-list \
-  -i af-map -d fw -o af-permit -k -t 8 \
-  --sample-bc-list sample-barcodes.txt \
-  --sample-names sample-names.tsv \
-  --sample-bc-correction frequency \
-  --sample-bc-neighborhood hamming-1 \
-  --sample-bc-confidence 0.975 \
-  --cell-bc-correction frequency \
-  --cell-bc-neighborhood hamming-1 \
-  --cell-bc-confidence 0.975 \
-  --memory-limit 1GiB --tmp-dir af-correction-tmp
-```
-
-The `unique` policy accepts only observations with one canonical target.
-`frequency` uses frozen exact counts and an exact confidence comparison.
-Sample correction also supports `exact`, which is the default. The legacy
-`--sample-correction-mode` and `--collation-mode` spellings remain accepted
-but are hidden from normal help. `quant --multi-sample-output` is deprecated, hidden and ignored: output is
-always one combined matrix. Sample names from `--sample-names` are now applied.
-Consult the exact upstream tutorial before choosing assay-specific policies.
-
-### Check subsets against the full run
-
-**Avoid `--quant-subset` for sample-specific selection in `quant` and
-`quant-probe`.** Both commands match cell barcodes. A sample prefix does
-not reliably distinguish rows that share a barcode. Even with
-`--small-thresh 0`, a run can exit zero with the expected row count and
-the wrong sample or barcode. In a two-sample test, a request for one
-existing row and one missing row returned the first barcode in both
-samples. Requesting just the first row by its full name or bare barcode
-failed and left two labels beside an incomplete one-row matrix.
-
-Keep the full results read-only. For multiple samples, make a separate copy
-and select by complete `<sample>_<barcode>` labels across all related files.
-For a single sample, supply unique bare barcodes, each matching exactly one
-row in the full results. A valid one-barcode list returned one row with both
-commands. Adding an absent barcode produced a two-row header and just one
-label on exit zero. Always check the complete set of labels, sample
-assignments, row order against the data, dimensions and coordinates. Align
-by label when comparing runs. Discard partial or mismatched results.
-
-For **complete gene equivalence classes** with matching labels,
-`infer --quant-subset` treats a full `<sample>_<barcode>` as an exact row
-name. A bare barcode selects that barcode across samples. The same shared
-barcode test returned one and two rows respectively. Verify each inferred
-row against the unadjusted gene counts. Keep probe classes separate.
-
-## scATAC-seq
-
-The supported `atac` command path provides permit-list generation and
-coordinate-sorted, deduplicated BED output from compatible scATAC RAD files:
-
-```sh
-taf-alevin-fry alevin-fry atac generate-permit-list --help
-taf-alevin-fry alevin-fry atac sort --help
-```
-
-A compatible scATAC `map.rad`, normally created by the appropriate `piscem`
-mapping mode, is required. This image does not bundle piscem or an ATAC index.
-Upstream v0.17.0 fixes defects in the older `atac collate` and
-`atac deduplicate` implementations, but also hides both commands as
-provisional and explicitly identifies `generate-permit-list` followed by
-`sort` as the supported pipeline. This app follows that public boundary.
-
-## Inputs And Outputs
-
-| Item | Meaning |
-| --- | --- |
-| `map.rad` | Mapper or `convert` output consumed by permit-list generation |
-| Barcode list | Optional known/whitelist barcodes, one per line |
-| Sample barcode files | Optional multi-barcode whitelist and barcode-to-name TSV |
-| Transcript-to-gene map | Two-column ordinary map or upstream-defined three-column USA map |
-| `permit_map.bin`, `permit_freq.bin` | Compatibility map and corrected aggregate frequencies |
-| `correction_plan.bin` | Versioned internal GPL-to-collate/ATAC correction handoff |
-| `generate_permit_list.json` | Resolved correction policy and diagnostic counts |
-| `map.collated.rad` | Uncompressed or per-chunk LZ4 collated records; older whole-file `.rad.sz` remains accepted as input |
-| `map.collated.rad.chunkidx` | Optional matching chunk-offset index for parallel quantification |
-| `quants_mat.mtx` | Cell-by-feature Matrix Market count matrix |
-| `quants_mat_rows.txt` | Cell barcode labels |
-| `quants_mat_cols.txt` | Gene or feature labels |
-| `quant.json`, `collate.json` | Command, version and processing metadata |
-| ATAC BED output | Coordinate-sorted, deduplicated fragments from `atac sort` |
-
-Keep the JSON metadata and label files with each matrix. Use a fresh, writable
-output directory for every run. Since 0.18.2, quantification streams matrix entries and
-finalizes their headers only after successful processing. An interrupted or
-failed run may leave partial outputs; it does not write new success metadata,
-but a pre-existing `quant.json` is not a valid success signal for a rerun.
-Check the process exit code and do not consume incomplete output.
-
-**Protect existing bootstrap files.** With positive `--num-bootstraps N`,
-`quant` creates or truncates `alevin/bootstraps_mean.mtx` and
-`alevin/bootstraps_var.mtx` under the output directory. If the mean has no
-nonzero entries, the program deletes both files and can still exit zero.
-This can happen when every cell takes the small-cell shortcut, which skips
-bootstrap sampling. Back up old results read-only and use a new output
-directory. Use `--small-thresh 0` to disable the shortcut. Even then, check
-that both files exist, match the count matrix dimensions and row order,
-and contain the expected contributions for each cell. Check for nonzero
-means. A zero-variance matrix with a valid header and no entries can be
-correct.
-
-USA mode cannot use bootstraps. Full per-replicate MTX export is unavailable.
-Without `--summary-stat`, upstream computes replicates and warns that it
-exports only summary statistics when available. With `--summary-stat`, it
-retains its summary-computation convention.
-
-## Resources, Databases, And Platform
+<details>
+<summary>Resources, Databases, And Platform</summary>
 
 The package targets `linux/amd64` and `linux/arm64`. The official
 x86_64 release asset is compiled by upstream for `x86-64-v3` with AVX2, so the
@@ -527,7 +57,7 @@ one user-selected, uniform-length, uncompressed A/C/G/T/N barcode list at a
 time; it does not manage whole chemistry families, probe tables or reference
 indexes, and never guesses chemistry or rewrites upstream arguments.
 
-### Acquisition And Resource License
+#### Acquisition And Resource License
 
 The alevin-fry BSD license does not license vendor barcode resources. The
 official Cell Ranger [license at the audited source snapshot](https://github.com/10XGenomics/cellranger/blob/669395e208db7ce03354091e271d893074294d28/LICENSE)
@@ -547,7 +77,7 @@ number or the alevin-fry version. Decompress an authorized `.gz` copy with
 `gzip -dc source.txt.gz > allowlist.txt` before import and record the hash of
 the resulting plain text. No production vendor resource is included in smoke.
 
-### Prepare Once, Reuse Read-Only
+#### Prepare Once, Reuse Read-Only
 
 The helper only imports a local file after explicit `--rights-reviewed`:
 this records the operator's review, not a grant or proof of legal permission.
@@ -675,7 +205,7 @@ application, primarily for Salmon alevin. The maintainer explicitly selected
 the independent [QCatch 0.2.14](https://github.com/COMBINE-lab/QCatch/releases/tag/v0.2.14)
 companion for this image instead. Simpleaf remains a separate workflow app.
 
-### QCatch Native And Offline Reports
+#### QCatch Native And Offline Reports
 
 ```sh
 taf-alevin-fry qcatch --input sample.h5ad --output qc-results \
@@ -745,7 +275,7 @@ need no extra bind; for an external read-only project/reference directory use
 the Docker/Podman/Apptainer bind table above. For spaces retain literal inner
 quotes, e.g. `--input "'native quant'" --output "'QC results'"`.
 
-### QCatch Mapping Resources
+#### QCatch Mapping Resources
 
 A project-generated gene map is an explicit analysis input, not a database.
 A reusable reference map may be prepared once and shared with authorized users.
@@ -776,7 +306,7 @@ read-only path to `--gene_id2name_file`. No auto-discovery/auto-selection is
 performed across references. Override/disable by changing/removing the explicit
 bind. Input licenses may forbid broader sharing; preparation does not grant it.
 
-### QCatch Source And Licenses
+#### QCatch Source And Licenses
 
 QCatch tag `v0.2.14` resolves to `d6ce3eb9bf3b74b20dadc2b6a204d1d0c894f4c1`.
 The unmodified PyPI wheel SHA256 is
@@ -796,7 +326,378 @@ See `share/doc/qcatch/packages.txt` and `requirements.lock` for the actual
 runtime closure. The official sdist's old uv.lock was used only as dependency
 constraints; the two wheel locks pin QCatch 0.2.14 and the resolved closure.
 
-## Other changes and compatibility
+</details>
+
+## Quick Start
+
+Start with an RNA mapper output directory `af-map/` containing `map.rad` and use a fresh `af-permit/` path.
+
+```sh
+taf-alevin-fry-v0.21.0-r1 alevin-fry generate-permit-list  -i af-map -d fw -o af-permit -k -t 8
+```
+
+Check `af-permit/generate_permit_list.json` for the correction policy and diagnostic counts.
+
+## Usage
+
+### Command Mode
+
+The names `quant`, `collate`, `infer` and the other operations are alevin-fry
+subcommands, not separate executables. Use the explicit packaged command form:
+
+```sh
+taf-alevin-fry alevin-fry quant ...
+taf-alevin-fry alevin-fry atac sort ...
+```
+
+Without the second `alevin-fry`, TAFFISH automatic command mode may interpret
+the subcommand as another executable. Wrapper and upstream help are distinct:
+
+```sh
+taf-alevin-fry --help
+taf-alevin-fry --version
+taf-alevin-fry -- --help
+taf-alevin-fry alevin-fry --version
+taf-alevin-fry alevin-fry quant --help
+```
+
+Command mode re-parses a shell command. Retain literal inner quotes around
+paths with spaces, for example
+`taf-alevin-fry alevin-fry view -r "'mapped reads/map.rad'" -H`.
+For shell fragments with expansions, run a reviewed script file to avoid
+expanding expressions on the host.
+The current wrapper's read-only bind and spaced input/output paths are tested
+with this syntax. Docker defaults may run as container root; choose an
+ordinary-user policy when required: Docker `--user UID:GID`, Podman
+`--userns keep-id --user UID:GID` in the corresponding `TAFFISH_*_RUN_ARGS`.
+Apptainer runs under the calling user's site permissions.
+
+### Before upgrading
+
+Regenerate permit lists created with 0.20.x or earlier. RNA `collate`, ATAC
+`collate` and ATAC `sort` check the generating major and minor version.
+Start with fresh writable directories. A failed rerun can leave stale success
+metadata. Keep mapping inputs and original matrices read-only.
+
+**Protect the input to `call-cells`.** Using `--write-filtered-mtx` with the same
+input and output directory, or a link that resolves both `alevin/` directories
+to the same place, can overwrite the original matrix and row labels and still
+exit zero. The unmodified binary truncates the output while reading the input.
+Use separate, new physical destinations, reject links to the originals and
+keep a read-only backup. Do not reuse an output directory. A late failure
+can leave new calls beside old files. Check the exit status, JSON and all
+matrix and label files before consuming the results.
+
+<details>
+<summary>RNA Workflow</summary>
+
+A typical RNA path starts from a mapper-produced directory containing
+`map.rad`:
+
+```sh
+taf-alevin-fry alevin-fry generate-permit-list \
+  -i af-map -d fw -o af-permit -k -t 8
+
+taf-alevin-fry alevin-fry collate \
+  -i af-permit -r af-map -t 8 --compress
+
+taf-alevin-fry alevin-fry quant \
+  -i af-permit -m transcript-to-gene.tsv -o af-quant \
+  -r cr-like-em -t 8 --use-mtx
+```
+
+`collate` has no output-directory option; it writes its collated RAD and
+`collate.json` into the permit-list directory. Use `--memory-limit 2GiB` (or
+another explicit byte size) to bound its buffer budget; `--max-records` is a
+hidden compatibility option rather than the recommended resource control.
+
+Since 0.18.3, `--compress` (or `--compress lz4`) produces per-chunk LZ4
+compression inside `map.collated.rad`; omitting it produces uncompressed RAD.
+Both forms can have an adjacent `map.collated.rad.chunkidx`. Keep the RAD
+and its matching index together. For full input, `quant` and `quant-probe`
+can use this index for parallel reading. They can use a single reader if
+the index is missing, ends early while reading offsets, or has a detectable
+mismatch such as an end offset that differs from the RAD file size.
+Other damage can cause an abnormal exit and leave partial files.
+
+If you doubt the index, regenerate the pair by running `collate` in a
+fresh permit directory. With a verified RAD you can also bypass the index
+by setting `AF_RAD_READERS=1` inside the container. Use a fresh output
+directory, check the exit status and `quant.json`, and verify matrix
+dimensions and counts by row and column label. Discard incomplete results.
+The following command selects one reader on any backend.
+
+```sh
+taf-alevin-fry env AF_RAD_READERS=1 alevin-fry quant \
+  -i af-permit -m transcript-to-gene.tsv -o af-quant-serial \
+  -r cr-like-em -t 8 --use-mtx
+```
+
+Older whole-file Snappy `map.collated.rad.sz` remains readable, but is not
+seekable by the new parallel reader. Use a fresh permit directory rather
+than mixing new `.rad` output and a stale `.rad.sz`: the legacy file takes
+precedence when both exist. `--compress zstd` requires upstream's optional
+`zstd` build feature, which the official binaries packaged here do not enable;
+use LZ4 or uncompressed output. This app does not alter upstream build features.
+
+**Check each row of an equivalence-class export.** In 0.21.0, both `quant`
+and `quant-probe` can count cells on the small-cell fast path yet omit their
+contributions from `--dump-eqclasses`. By default this can affect eligible
+cells below 100 records. A gene-level `quant` followed by `infer` can return
+zero twice while some or all rows of the inferred matrix are zero. In a
+four-row test, all four rows went from 24 counts to zero. Checking only
+file size or total nonzero entries can miss a partial loss.
+
+For complete gene-level export, run `quant` again in a new directory with
+`--small-thresh 0` at export time. Keep both label files beside the data.
+Check every barcode against the corresponding counts before and after
+inference. The example uses unadjusted counts. Saturation correction can
+change the gene matrix after counting, so inference from the original classes
+cannot reproduce that adjustment. Probe IDs from `quant-probe` can be
+incompatible with gene-level `infer`. Keep probe exports separate.
+
+```sh
+taf-alevin-fry alevin-fry quant -i af-permit -m transcript-to-gene.tsv \
+  -o af-export -r cr-like-em -t 2 --dump-eqclasses --small-thresh 0
+taf-alevin-fry alevin-fry infer \
+  -c af-export/alevin/geqc_counts.mtx \
+  -e af-export/alevin/gene_eqclass.txt.gz \
+  -o af-infer -t 2 --use-mtx
+```
+
+The current version accepts the `real` Matrix Market file written by `quant` and
+also retains compatibility with older or third-party `integer` matrices. Keep
+the row and column label files beside `geqc_counts.mtx`.
+
+The transcript-to-gene map uses two columns for ordinary gene quantification:
+
+```text
+transcript_id<TAB>gene_id
+```
+
+Check the map before running `quant`. A three-column spliced/unspliced map
+selects USA mode and requires a compatible splici reference. USA mode rejects
+`--resolution trivial` even without class export. It also rejects bootstraps
+and `--umi-edit-dist 1` with `cr-like` or `cr-like-em`. Use a compatible
+resolution such as `cr-like-em` with its default edit distance of zero.
+Choose the orientation, permit-list strategy and resolution for your study.
+
+Since 0.17.1, eligible cells with fewer than 100 records use a fast Cell Ranger-like
+winner-take-all path by default, independent of the requested `--resolution`.
+The selected cell count and indices are recorded in `quant.json`. Pass
+`--small-thresh 0` when every cell must use the requested resolution strategy.
+In USA mode the prefer-ambiguity splicing model always uses the general path.
+
+#### Barcode and UMI correction
+
+`generate-permit-list --cell-bc-correction molecule-lbf` uses evidence from
+shared target and UMI pairs. This is an optional RNA policy for a single
+barcode field with one of `-k`, `-e N` or `-f N`. It rejects an explicit
+`-b` list, an unfiltered `-u` list or multiplexed input. The default remains
+`unique`. With `molecule-lbf`, `--cell-bc-neighborhood` defaults to
+`hamming-1`. You can explicitly select `hamming-1` or
+`substitution-or-shift-1` (alias `edit-1`). Check the top-level
+`resolved_cell_bc_neighborhood` and `lbf_deconvolution` in
+`generate_permit_list.json` and retain the correction plan for collation.
+
+Both `quant` and `quant-probe` accept `--umi-saturation-correction`. It defaults
+to `off`. Mode `auto` considers UMI lengths up to eight bases and also
+checks collision pressure for longer UMIs. Mode `on` requests calibration even
+at lower pressure. With no UMI length in either the role or the file's
+`ulen` tag, `on` fails and `auto` can skip the correction. Read
+`umi_saturation_correction` in `quant.json` for the actual status, model,
+number of entries adjusted and any clipping. A null value indicates no
+calibration summary. Even with a known length, `auto` can report an inactive
+model and zero adjusted entries when collision pressure is low.
+
+With `quant-probe --probe-mtx`, active saturation correction adjusts the gene
+matrix **after** summation. Probe values remain unadjusted and can sum to less
+than the gene count. Use `off` for direct reconciliation. The Parquet output
+records resolved molecules before count correction. Align independent runs
+by the supplied barcode and feature labels because parallel row order can vary.
+
+#### Call cells from unfiltered counts in 0.21.0
+
+The RNA example above uses `-k` and already filters barcodes. Skip this step
+for that example. For cell calling, start a separate run with an authorized
+unfiltered list (`generate-permit-list -u FILE`) in place of `-k`. Collate that
+permit list, then run `quant` into a new directory such as `unfiltered-quant`.
+Keep the matching `generate_permit_list.json` from that permit directory with
+the counts. A separate `quant` destination may lack the file. Check the source
+and version before copying metadata. Keep the input read-only and choose a new,
+physically separate destination.
+
+```sh
+taf-alevin-fry alevin-fry call-cells -i unfiltered-quant -o af-calls -t 2 --write-filtered-mtx
+```
+
+The new default `--method joint` combines a depth check and a compositional
+test. Existing calls without a method can give different results. Choose
+`--method zipf-bhatt` for the earlier algorithm or `--method emptydrops` for
+the alternative caller. The command accepts exactly these lowercase names.
+There is no random seed option. Compare results by barcode and feature
+labels, even for runs of the same method.
+
+**Check which settings took effect.** All three methods record the requested
+flags in `call_cells.json`. With `joint` and `zipf-bhatt`, `--no-prune` and
+`--no-rescue` disable separate stages. The default settings are `--fdr 0.01`,
+`--min-rescue-umis 20` and `--min-rescue-h2 0.15`. Their use varies by
+method. For example, `emptydrops` has no above-knee pruning stage and
+does not use the H2 cutoff. Check the summary and per-row status even on
+exit zero.
+
+- **Filtered counts.** When present, the input's `generate_permit_list.json`
+  can identify knee, expected, forced or explicit lists as filtered. The
+  program reads `gpl_options.fmeth` first and falls back to `permit-list-type`.
+  Missing, malformed or contradictory metadata can let filtered counts
+  through. A separate statistical check can reject some inputs without
+  a clear depth break. Neither check certifies unfiltered input. Verify the
+  original generation options. Prefer a new unfiltered run or skip this
+  step. Review the input before using `--force` to override a refusal.
+  Check `input_filter_method`, `forced`, `prefiltered_input_detected` and
+  `warnings`. An override cannot restore discarded rows.
+- **Sample groups.** By default, the caller reads the `sample_name` column
+  in `featureDump.txt` in row order. It can silently pool counts if the file,
+  column or expected number of entries is missing. A reordered file with
+  the right row count can assign counts to the wrong group. Check every row
+  against its sample and barcode. Verify `summary.n_samples_called`, since
+  `per_sample` reports the requested mode. Use `--no-per-sample` to pool
+  deliberately.
+- **USA diagnostics.** USA mode adds `SplicedUMIs`, `UnsplicedUMIs` and
+  `NuclearFraction` to the TSV even without `--use-nuclear-fraction`.
+  The TSV reports U / (S + U), or zero for a zero denominator. The optional
+  check in `joint` uses smoothed fractions when its input and stage
+  requirements are met. Use this flag only with valid USA counts and
+  `joint`. It can be accepted without effect for ordinary counts and other
+  methods. Across multiple groups even `summary.nuclear_fraction_used` can
+  be true for a method that never uses the flag. Check method, USA metadata,
+  group count and per-row diagnostics. If actual use matters, examine each
+  group separately. Do not infer activation from exit status or the flag.
+
+The result includes per-barcode diagnostics in `cell_calls.tsv`, selected barcodes in
+`called_barcodes.txt` (possibly empty) and settings and counts in
+`call_cells.json`. With `--write-filtered-mtx`, `af-calls/alevin/` also contains
+`quants_mat.mtx`, `quants_mat_rows.txt` and `quants_mat_cols.txt`. USA
+quantifications collapse the three feature blocks for calls while preserving
+all original columns in the filtered matrix. This step runs independently of QCatch.
+
+**Check the input first.** In this upstream version, a truncated MTX, too few
+row labels or out-of-range coordinates can silently drop counts even with exit
+zero. Missing or malformed `quant.json` can silently disable USA handling.
+Require a valid `usa_mode` value, three matching column blocks in USA mode,
+exact agreement between dimensions and label counts, the declared number of
+entries, positive in-range coordinates and valid counts. Reject damaged files.
+Compare called rows against the TSV, original matrix and final JSON. The caller
+rejects some dimension errors but does not perform all these checks.
+
+#### Producing RAD Input
+
+Current upstream tutorials recommend `piscem`, usually orchestrated through
+`simpleaf`, to create compatible RAD input. Legacy Salmon alevin RAD can also
+be consumed when its format is compatible. Neither mapper is bundled here,
+because indexing, chemistry geometry, mapping and reference construction are
+independent scientific stages.
+
+Use `convert` with queryname-grouped SAM/BAM containing cell-barcode `CR`
+and UMI `UR` tags. Use a mapper for FASTQ input. The example keeps only
+the highest-scoring alignments per read, including ties. For
+`--filter_best`, **every alignment considered must have an integer `AS`
+tag**, including secondary alignments. Unmapped and supplementary records
+are skipped. If scores are missing, obtain mappings with valid scores.
+Omit the option only if you want all eligible alignments.
+
+```sh
+taf-alevin-fry alevin-fry convert \
+  -b mappings.bam -o af-map/map.rad -t 8 --filter_best
+```
+
+**Back up the original and protect it read-only.** `convert` removes and
+recreates the target before opening its input. Using the same path can
+erase a SAM or BAM file even when the command fails. A missing CR or UR tag
+or a directory as the target can cause an abnormal exit. Missing tags can
+leave an empty file. Error logs can be incomplete or empty. Choose an
+unused, physically separate filename in an existing directory.
+
+With `--filter_best`, even one missing or non-integer `AS` can cause
+`NO SCORE` and exit 1 after replacing an existing target with a nonempty
+RAD header. `view -H` can then exit zero and print reference names with
+no records. Check **the exit status of `convert` itself** and discard
+failed output. After success, use `view -r af-map/map.rad -H` and verify
+the actual alignments and their expected count, excluding header lines.
+
+</details>
+
+### Multi-Barcode And Multi-Sample Data
+
+The 0.18 series unifies cell and sample barcode correction. Supply sample
+barcodes and select the desired policies during permit-list generation:
+
+```sh
+taf-alevin-fry alevin-fry generate-permit-list \
+  -i af-map -d fw -o af-permit -k -t 8 \
+  --sample-bc-list sample-barcodes.txt \
+  --sample-names sample-names.tsv \
+  --sample-bc-correction frequency \
+  --sample-bc-neighborhood hamming-1 \
+  --sample-bc-confidence 0.975 \
+  --cell-bc-correction frequency \
+  --cell-bc-neighborhood hamming-1 \
+  --cell-bc-confidence 0.975 \
+  --memory-limit 1GiB --tmp-dir af-correction-tmp
+```
+
+The `unique` policy accepts only observations with one canonical target.
+`frequency` uses frozen exact counts and an exact confidence comparison.
+Sample correction also supports `exact`, which is the default. The legacy
+`--sample-correction-mode` and `--collation-mode` spellings remain accepted
+but are hidden from normal help. `quant --multi-sample-output` is deprecated, hidden and ignored: output is
+always one combined matrix. Sample names from `--sample-names` are now applied.
+Consult the exact upstream tutorial before choosing assay-specific policies.
+
+#### Check subsets against the full run
+
+**Avoid `--quant-subset` for sample-specific selection in `quant` and
+`quant-probe`.** Both commands match cell barcodes. A sample prefix does
+not reliably distinguish rows that share a barcode. Even with
+`--small-thresh 0`, a run can exit zero with the expected row count and
+the wrong sample or barcode. In a two-sample test, a request for one
+existing row and one missing row returned the first barcode in both
+samples. Requesting just the first row by its full name or bare barcode
+failed and left two labels beside an incomplete one-row matrix.
+
+Keep the full results read-only. For multiple samples, make a separate copy
+and select by complete `<sample>_<barcode>` labels across all related files.
+For a single sample, supply unique bare barcodes, each matching exactly one
+row in the full results. A valid one-barcode list returned one row with both
+commands. Adding an absent barcode produced a two-row header and just one
+label on exit zero. Always check the complete set of labels, sample
+assignments, row order against the data, dimensions and coordinates. Align
+by label when comparing runs. Discard partial or mismatched results.
+
+For **complete gene equivalence classes** with matching labels,
+`infer --quant-subset` treats a full `<sample>_<barcode>` as an exact row
+name. A bare barcode selects that barcode across samples. The same shared
+barcode test returned one and two rows respectively. Verify each inferred
+row against the unadjusted gene counts. Keep probe classes separate.
+
+### scATAC-seq
+
+The supported `atac` command path provides permit-list generation and
+coordinate-sorted, deduplicated BED output from compatible scATAC RAD files:
+
+```sh
+taf-alevin-fry alevin-fry atac generate-permit-list --help
+taf-alevin-fry alevin-fry atac sort --help
+```
+
+A compatible scATAC `map.rad`, normally created by the appropriate `piscem`
+mapping mode, is required. This image does not bundle piscem or an ATAC index.
+Upstream v0.17.0 fixes defects in the older `atac collate` and
+`atac deduplicate` implementations, but also hides both commands as
+provisional and explicitly identifies `generate-permit-list` followed by
+`sort` as the supported pipeline. This app follows that public boundary.
+
+### Other changes and compatibility
 
 Version 0.20.0 updated EM in `quant` and `infer`, reused worker memory in
 `infer` and changed large graph processing. Do not infer identical floating
@@ -844,7 +745,175 @@ taf-alevin-fry alevin-fry quant-probe -i probe-permit -m probes-to-genes.tsv \
   -o probe-counts -r cr-like-em -t 8 --probe-mtx --dump-molecules
 ```
 
-## Testing
+### TAFFISH help
+
+```sh
+taf-alevin-fry-v0.21.0-r1 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.0-r1/) for the original help and, where available, structured guides, parameters and command previews.
+
+## Inputs and Outputs
+
+| Item | Meaning |
+| --- | --- |
+| `map.rad` | Mapper or `convert` output consumed by permit-list generation |
+| Barcode list | Optional known/whitelist barcodes, one per line |
+| Sample barcode files | Optional multi-barcode whitelist and barcode-to-name TSV |
+| Transcript-to-gene map | Two-column ordinary map or upstream-defined three-column USA map |
+| `permit_map.bin`, `permit_freq.bin` | Compatibility map and corrected aggregate frequencies |
+| `correction_plan.bin` | Versioned internal GPL-to-collate/ATAC correction handoff |
+| `generate_permit_list.json` | Resolved correction policy and diagnostic counts |
+| `map.collated.rad` | Uncompressed or per-chunk LZ4 collated records; older whole-file `.rad.sz` remains accepted as input |
+| `map.collated.rad.chunkidx` | Optional matching chunk-offset index for parallel quantification |
+| `quants_mat.mtx` | Cell-by-feature Matrix Market count matrix |
+| `quants_mat_rows.txt` | Cell barcode labels |
+| `quants_mat_cols.txt` | Gene or feature labels |
+| `quant.json`, `collate.json` | Command, version and processing metadata |
+| ATAC BED output | Coordinate-sorted, deduplicated fragments from `atac sort` |
+
+Keep the JSON metadata and label files with each matrix. Use a fresh, writable
+output directory for every run. Since 0.18.2, quantification streams matrix entries and
+finalizes their headers only after successful processing. An interrupted or
+failed run may leave partial outputs; it does not write new success metadata,
+but a pre-existing `quant.json` is not a valid success signal for a rerun.
+Check the process exit code and do not consume incomplete output.
+
+**Protect existing bootstrap files.** With positive `--num-bootstraps N`,
+`quant` creates or truncates `alevin/bootstraps_mean.mtx` and
+`alevin/bootstraps_var.mtx` under the output directory. If the mean has no
+nonzero entries, the program deletes both files and can still exit zero.
+This can happen when every cell takes the small-cell shortcut, which skips
+bootstrap sampling. Back up old results read-only and use a new output
+directory. Use `--small-thresh 0` to disable the shortcut. Even then, check
+that both files exist, match the count matrix dimensions and row order,
+and contain the expected contributions for each cell. Check for nonzero
+means. A zero-variance matrix with a valid header and no entries can be
+correct.
+
+USA mode cannot use bootstraps. Full per-replicate MTX export is unavailable.
+Without `--summary-stat`, upstream computes replicates and warns that it
+exports only summary statistics when available. With `--summary-stat`, it
+retains its summary-computation convention.
+
+## Technical Details
+
+Release: [v0.21.0-r1](https://github.com/taffish/alevin-fry/tree/v0.21.0-r1) · [Package manifest](https://github.com/taffish/alevin-fry/blob/e22ebff93212c5ee876c6716f77d02af7fa474a6/taffish.toml) · Image: `ghcr.io/taffish/alevin-fry:0.21.0-r1`
+
+<details>
+<summary>Package overview</summary>
+
+`alevin-fry` packages the official alevin-fry command-line program for
+TAFFISH. Alevin-fry processes RAD mappings into barcode permit lists,
+collated records and single-cell or single-nucleus count matrices. The same
+binary also provides conversion, inspection, equivalence-class inference and
+scATAC-seq RAD-processing interfaces. The image additionally includes the
+independent upstream QCatch 0.2.14 QC/report application and an offline HTML packer.
+
+</details>
+
+<details>
+<summary>Package Identity</summary>
+
+- Name: `alevin-fry`
+- Command: `taf-alevin-fry`
+- Kind: `tool`
+- TAFFISH version: `0.21.0-r1`
+- Container image: `ghcr.io/taffish/alevin-fry:0.21.0-r1`
+- Upstream release: [`v0.21.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.0)
+- Upstream commit: `6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e`
+- Runtime version: `alevin-fry 0.21.0`
+- Native platforms: `linux/amd64`, `linux/arm64`
+- TAFFISH app license: `Apache-2.0`
+- Upstream license: `BSD-3-Clause`
+
+The image uses the official architecture-specific GitHub release binary. The
+release archives are pinned by SHA256:
+
+| Platform | Release asset SHA256 |
+| --- | --- |
+| `linux/amd64` | `84e5e46c9091ff265e13a28440986f5d6cea6c8945affc726dd3d18e7e746b4a` |
+| `linux/arm64` | `aa04480076c06624919d4574c80069d001d66cf4ca58717664ab686687df21d8` |
+
+</details>
+
+<details>
+<summary>Installation notes and alternatives</summary>
+
+```sh
+taf update
+taf install alevin-fry
+```
+
+For local validation, use `taf install --from .` in this app directory.
+
+</details>
+
+<details>
+<summary>Scope</summary>
+
+This app exposes the upstream `v0.21.0` command surface:
+
+- `generate-permit-list` with knee, expected-cell, forced-cell, explicit and
+  unfiltered barcode-list modes
+- deterministic `unique` or abundance-weighted `frequency` cell-barcode
+  correction across ordinary RNA filtering modes, multi-sample RNA and ATAC
+- optional single-sample `molecule-lbf` cell-barcode correction without a list
+- optional short-UMI saturation correction and post-quantification `call-cells`
+- exact, unique or frequency sample-barcode correction for assays such as 10x
+  Flex, with explicit neighbourhood and confidence controls
+- a versioned `correction_plan.bin` handoff consumed by collation and ATAC
+  sorting, with a compatibility fallback for a missing plan within a compatible version
+- bounded, optionally compressed `collate` processing with `--memory-limit`
+- per-chunk LZ4 collation, chunk-offset indexes and automatic parallel RAD reading
+- `quant` with trivial, Cell Ranger-like, parsimony and EM resolutions
+- explicit `--small-thresh` control and JSON provenance for the tiny-cell
+  winner-take-all optimization
+- standard gene-count and unspliced/spliced/ambiguous (USA) quantification
+- bootstrap summary statistics, single-sample barcode subsets and
+  equivalence-class dumps, with the output checks below
+- one combined matrix for multi-sample RAD input, with `<sample>_<barcode>` rows
+- RAD v1 and role-annotated RAD v2 input
+- explicit `quant-probe` for probe-set references, optional probe matrix and
+  `--dump-molecules` Parquet output
+- `infer` directly from the real-valued equivalence-class matrix written by
+  `quant --dump-eqclasses`, with integer-matrix backward compatibility
+- `convert` from queryname-grouped SAM/BAM with `CR` and `UR` tags to RAD
+- `view` for RAD headers and records
+- supported `atac generate-permit-list` and `atac sort` processing
+
+This app does not map FASTQ reads, build a transcriptome index, choose a
+chemistry or create a splici reference. QCatch is a separate downstream analysis
+stage, not an alevin-fry subcommand. Its native cell calling, optional doublet
+detection and dimensionality reduction are unchanged; their scientific choices
+remain the user's responsibility.
+
+</details>
+
+<details>
+<summary>Container Contents</summary>
+
+- `alevin-fry`: the official upstream Rust executable
+- upstream README, changelog and BSD-3-Clause license
+- release asset URL, checksum, commit and target-architecture provenance
+- checksum-pinned Python 3.11 / Debian Bookworm runtime base
+- QCatch 0.2.14 with architecture-specific hash-locked wheels; no host Python needed
+- `qcatch`: local-input guard plus the unmodified QCatch console program
+- `qcatch-offline`: explicit standalone copy of a native QCatch HTML report
+- `qcatch-gene-map`: rights-reviewed, checksum-verified local mapping import
+- deterministic offline smoke fixtures generated at runtime
+- `alevin-fry-allowlist`: offline, checksum-verified preparation of user-acquired
+  technology allowlists; no downloader or automatic license acceptance
+
+The final image contains no compiler, Cargo cache, build tree, database,
+reference, model or package-manager cache. QCatch's Python sources and complete
+source archive are retained for its license obligations. The alevin-fry executable
+has no helper process or runtime network dependency.
+
+</details>
+
+<details>
+<summary>Testing</summary>
 
 The independent offline smoke suite covers the following cases.
 
@@ -910,7 +979,15 @@ Production vendor resources, site licensing decisions, full mapper pipelines,
 multi-sample memory/performance scaling and biological accuracy are outside
 packaging validation. No full production database/model is downloaded.
 
-## Documentation, License, And Citation
+</details>
+
+## License and Citation
+
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: BSD-3-Clause.
+
+### Documentation, License, And Citation
 
 - [Upstream repository](https://github.com/COMBINE-lab/alevin-fry)
 - [Alevin-fry documentation](https://alevin-fry.readthedocs.io/en/latest/)
@@ -929,3 +1006,7 @@ Please cite:
 > unlocks rapid, accurate and memory-frugal quantification of single-cell
 > RNA-seq data. Nature Methods. 2022;19:316-322.
 > doi:10.1038/s41592-022-01408-3. PMID:35277707.
+
+### Citing TAFFISH
+
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
