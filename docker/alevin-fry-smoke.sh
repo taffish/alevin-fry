@@ -2,7 +2,7 @@
 set -eu
 
 AF=/opt/alevin-fry/bin/alevin-fry
-EXPECTED_VERSION=0.21.0
+EXPECTED_VERSION=0.21.1
 MODE=${1:-}
 TMP_ROOT=${2:-/tmp}
 
@@ -41,7 +41,7 @@ identity_check() {
     test -s /opt/alevin-fry/share/doc/alevin-fry/CHANGELOG.md
     grep -Fx "upstream_version=${EXPECTED_VERSION}" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
-    grep -Fx "upstream_commit=6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e" \
+    grep -Fx "upstream_commit=1b8b998af9dfcdd5fde561c3083ffe1efea9ba7b" \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
     grep -E '^target_arch=(amd64|arm64)$' \
         /opt/alevin-fry/share/doc/alevin-fry/source.txt >/dev/null
@@ -248,7 +248,7 @@ rna_check() {
     grep -Fx 'geneB' "$work/quant/alevin/quants_mat_cols.txt" >/dev/null
     grep -F 'matrix coordinate real general' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
     grep -F '1 3 3' "$work/quant/alevin/geqc_counts.mtx" >/dev/null
-    grep -F '"version_str": "0.21.0"' "$work/quant/quant.json" >/dev/null
+    grep -F '"version_str": "0.21.1"' "$work/quant/quant.json" >/dev/null
     run_logged "$work/infer-from-quant.log" \
         "$AF" infer -c "$work/quant/alevin/geqc_counts.mtx" \
             -e "$work/quant/alevin/gene_eqclass.txt.gz" \
@@ -529,7 +529,16 @@ release019_check() {
     [ "$(tail -c 4 "$work/umi/alevin/molecules.parquet")" = PAR1 ]
     # A 0.18 GPL must be refused, not silently used with a new collation.
     cp "$work/permit/generate_permit_list.json" "$work/gpl-backup.json"
-    sed 's/0[.]21[.]0/0.18.3/g' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json"
+    # Change just the version field, and fail before collate if the fixture did not change.
+    awk -v expected="${EXPECTED_VERSION}" '
+        $1 == "\"version_str\":" && ($2 == "\"" expected "\"" || $2 == "\"" expected "\",") {
+            sub(/[0-9]+[.][0-9]+[.][0-9]+/, "0.18.3")
+            changed++
+        }
+        {print}
+        END {if (changed != 1) exit 1}
+    ' "$work/gpl-backup.json" > "$work/permit/generate_permit_list.json" ||
+        fail 'could not construct a legacy permit fixture'
     if "$AF" collate -i "$work/permit" -r "$work/map" -t 2 > "$work/old-version.log" 2>&1; then
         fail 'old major.minor permit output was accepted'
     fi

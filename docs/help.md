@@ -1,15 +1,16 @@
-alevin-fry 0.21.0-r1 (with QCatch 0.2.14)
+alevin-fry 0.21.1-r1 (with QCatch 0.2.14)
 Usage: Wrapper options include --help, --version and --compile. For native help run
   taf-alevin-fry -- --help
   Prefix subcommands with alevin-fry. Spaced paths need inner quotes:
   taf-alevin-fry alevin-fry view -r "'mapped reads/map.rad'" -H
-
 Core RNA workflow. collate writes into af-permit. Check status and discard partial output.
   taf-alevin-fry alevin-fry generate-permit-list -i af-map -d fw -o af-permit -k -t 8
   taf-alevin-fry alevin-fry collate -i af-permit -r af-map -t 8 --memory-limit 2GiB --compress
   taf-alevin-fry alevin-fry quant -i af-permit -m transcript-to-gene.tsv -o af-quant -r cr-like-em -t 8 --use-mtx
+  In a macOS Podman test, collate still read correction_plan.bin just after a host rename.
+  Use a fresh directory. Check names and hashes in the container before collation.
   Use quant-probe for probe sets only. --probe-mtx adds probe counts.
-  --dump-molecules writes alevin/molecules.parquet and requires a file-level ulen.
+  --dump-molecules needs a file-level ulen and writes alevin/molecules.parquet.
   generate-permit-list --cell-bc-correction molecule-lbf needs single-sample -k, -e or -f.
   Its --cell-bc-neighborhood defaults to hamming-1. Check resolved_cell_bc_neighborhood
   in generate_permit_list.json if selecting substitution-or-shift-1 (alias edit-1).
@@ -17,10 +18,9 @@ Core RNA workflow. collate writes into af-permit. Check status and discard parti
   a file-level ulen of at most 32 bases. Saturation can also read length from a UMI role.
   quant and quant-probe accept --umi-saturation-correction off (default), auto or on.
   Check quant.json. Gene counts alone are adjusted. Use off to match summed probe counts.
-
 Call cells only on unfiltered counts. Skip after -k, -e, -f or -b. Run -u separately with an authorized list.
   taf-alevin-fry alevin-fry call-cells -i unfiltered-quant -o af-calls --write-filtered-mtx
-  --method joint is now the default. Alternatives are emptydrops and zipf-bhatt (legacy).
+  --method joint is the default. Alternatives are emptydrops and zipf-bhatt (legacy).
   emptydrops skips pruning and ignores --min-rescue-h2. Check the per-row results.
   Missing, bad or conflicting generate_permit_list.json can bypass the pre-filter check.
   Keep its matching copy with counts. Review inputs before --force and check JSON warnings.
@@ -29,9 +29,11 @@ Call cells only on unfiltered counts. Skip after -k, -e, -f or -b. Run -u separa
   Use --use-nuclear-fraction with joint and USA input only. Exit zero and even a grouped
   nuclear_fraction_used=true can occur without applying it. Verify settings and USA totals.
   Read cell_calls.tsv, called_barcodes.txt (possibly empty), call_cells.json and any MTX.
-  Filtering in place or through links can erase inputs even on exit zero. Back up read-only
-  originals and use new, physically separate destinations. Check dimensions, all labels,
-  coordinates, counts, entry count and quant.json. Bad input can silently distort calls.
+  Prefer unadjusted counts (off). Check saturation warnings and quant.json.
+  Validate dimensions, labels, coordinates, entry count and finite positive stored counts.
+  Bad inputs can distort calls. Totals can skip NaN, Inf or negatives while filtered MTX
+  retains them on exit zero. Check both files. In-place or linked output can erase input.
+  Keep read-only backups and use new, physically separate destinations.
 
 QCatch local QC and browser report:
   taf-alevin-fry qcatch --input sample.h5ad --output qc-results \
@@ -58,7 +60,6 @@ Prepare authorized reusable inputs:
   For a reusable gene map use qcatch-gene-map instead, --file genes.tsv and a reference ID.
   Omit --dry-run to install. Identical imports skip. Use a new ID for conflicts or corruption.
   Only authorized admins add --group-readable for site reuse.
-
 Use the matching read-only bind before verifying and using shared inputs:
   export TAFFISH_DOCKER_RUN_ARGS="-v /host/resources:/resources:ro"
   export TAFFISH_PODMAN_RUN_ARGS="-v /host/resources:/resources:ro"
@@ -67,7 +68,6 @@ Use the matching read-only bind before verifying and using shared inputs:
   Replace -k with -u /resources/technology-source-v1/allowlist.txt [-m MIN_READS].
   Verify maps with qcatch-gene-map, then pass --gene_id2name_file /resources/reference-id/gene-map.tsv
   to qcatch. Paths are explicit. Unset run arguments to disable sharing.
-
 CPU only. Use native arm64 on Arm. amd64 requires x86-64-v3/AVX2.
   convert deletes its target before reading grouped SAM/BAM. Keep originals read-only.
   Reusing the input path can erase it even on failure. Missing CR/UR tags or a directory
@@ -78,9 +78,9 @@ CPU only. Use native arm64 on Arm. amd64 requires x86-64-v3/AVX2.
   Three-column USA maps rule out trivial, bootstraps and cr-like(-em) one-edit in quant.
   Choose -k, -e N, -f N, -b FILE or -u FILE. Only -u uses -m (positive integer, default 10).
   Zero can exit 1 silently. collate can apply a 256 MiB minimum without warning.
-  Regenerate pre-0.21 permits. Use atac generate-permit-list then atac sort.
-  Avoid legacy ATAC .rad.sz. --multi-sample-output is ignored. Samples stay combined.
-  RAD v1/v2 supported. --compress uses per-chunk LZ4. zstd is unavailable.
+  Regenerate pre-0.21 permits or incomplete sample directories. Keep sample_info.json.
+  Use atac generate-permit-list then atac sort. Avoid old ATAC .rad.sz. RAD v1/v2 supported.
+  --multi-sample-output is ignored. Samples stay combined. --compress uses chunk LZ4. No zstd.
   quant and quant-probe can use one reader for a missing, truncated or detectably mismatched
   .chunkidx. Other damage can abort the run and leave partial files. With verified RAD, insert
   env AF_RAD_READERS=1 after taf-alevin-fry. Check status, labels and counts in fresh output.
@@ -97,4 +97,4 @@ CPU only. Use native arm64 on Arm. amd64 requires x86-64-v3/AVX2.
   and alevin/bootstraps_var.mtx on exit zero if the mean has no nonzero entries.
   Protect old files. Use a new directory and --small-thresh 0 to avoid skipped cells.
   Still check both files, dimensions, nonzero means and each row. Zero variance is valid.
-  https://github.com/taffish/alevin-fry#resources-databases-and-platform
+  https://github.com/taffish/alevin-fry#data-and-databases

@@ -15,7 +15,7 @@ No vendor barcode/reference data is licensed by any of these software notices.
 libradicl 0.21.0
 
 This notice accompanies the libradicl dependency in the official alevin-fry
-0.21.0 binary. It does not replace the upstream alevin-fry BSD notice or the
+0.21.1 binary. It does not replace the upstream alevin-fry BSD notice or the
 Debian runtime notices retained in the image, or license any vendor resource.
 
 Source: https://github.com/COMBINE-lab/libradicl/blob/7676596f845c4c621772e45983bc7211ad97496b/LICENSE
@@ -276,7 +276,7 @@ VERNIER
 
 Upstream credits VERNIER by Alexander Tarashansky,
 OpenEvidence. The upstream changelog is retained with the binary.
-Source: https://github.com/openevidence/vernier/blob/main/LICENSE
+Source: https://github.com/openevidence/vernier/blob/v0.9.12/LICENSE
 License blob: c6fccb3d091f14845cf241bcf9a7e0a8246075ca
 
 MIT License

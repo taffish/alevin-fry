@@ -4,9 +4,21 @@ alevin-fry turns RAD mappings into count matrices for single-cell and single-nuc
 
 > If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-**TAFFISH Tool** · `alevin-fry` · `0.21.0-r1` · [Upstream](https://github.com/COMBINE-lab/alevin-fry) · [TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.0-r1/)
+**TAFFISH Tool** · `alevin-fry` · `0.21.1-r1` · [Upstream](https://github.com/COMBINE-lab/alevin-fry) · [TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.1-r1/)
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
+
+## What's Included
+
+Place the program name after `taf-alevin-fry-v0.21.1-r1`. Keep `alevin-fry` before its subcommands.
+
+- **RAD processing.** `alevin-fry` 0.21.1 produces single-cell and single-nucleus RNA count matrices, calls cells from unfiltered counts and writes sorted, deduplicated BED fragments for scATAC-seq.
+- **Quality control.** `qcatch` (QCatch 0.2.14) reads a complete alevin-fry quantification directory or a compatible H5AD file and requires a local gene ID-to-name TSV. The HTML report loads online assets. `qcatch-offline` embeds bundled browser assets in a new standalone copy.
+- **Local resources.** `alevin-fry-allowlist` imports and verifies barcode lists. `qcatch-gene-map` does the same for gene maps. Both require authorized local files. The image includes no FASTQ mapper, reference index, vendor barcode lists or reference gene maps.
+
+The amd64 image requires x86-64-v3 with AVX2. Use native arm64 on Arm.
+
+Keep originals read-only and use fresh output paths. `convert` deletes its target before reading the input. With bootstrapping enabled, `quant` can delete both summary matrices when all means are zero. Check labels, counts and newly written files even after a successful exit.
 
 ## Installation
 
@@ -16,7 +28,7 @@ Container platforms: `linux/amd64`, `linux/arm64`.
 
 ```sh
 taf update
-taf install alevin-fry 0.21.0-r1
+taf install alevin-fry 0.21.1-r1
 ```
 
 ## Data and Databases
@@ -112,7 +124,7 @@ breaks another writer's lock or clears old stages. Once the directory is
 safe to use, retry the same arguments. A complete import will be verified
 and skipped.
 
-Recommended roots (resource ID is a technology/source revision, not 0.21.0):
+Recommended roots (resource ID is a technology/source revision, not 0.21.1):
 
 - Personal: `~/.local/share/taffish/resources/alevin-fry/<ID>/`
 - Site: `/usr/local/share/taffish/resources/alevin-fry/<ID>/`
@@ -333,7 +345,7 @@ constraints; the two wheel locks pin QCatch 0.2.14 and the resolved closure.
 Start with an RNA mapper output directory `af-map/` containing `map.rad` and use a fresh `af-permit/` path.
 
 ```sh
-taf-alevin-fry-v0.21.0-r1 alevin-fry generate-permit-list  -i af-map -d fw -o af-permit -k -t 8
+taf-alevin-fry-v0.21.1-r1 alevin-fry generate-permit-list -i af-map -d fw -o af-permit -k -t 8
 ```
 
 Check `af-permit/generate_permit_list.json` for the correction policy and diagnostic counts.
@@ -411,6 +423,16 @@ taf-alevin-fry alevin-fry quant \
 another explicit byte size) to bound its buffer budget; `--max-records` is a
 hidden compatibility option rather than the recommended resource control.
 
+**Check the files visible to the container.** In a macOS Podman test,
+we moved `correction_plan.bin` out of the permit directory on the host
+and immediately ran `collate`. The container could still read the original
+file under its old name, and the command exited zero without a fallback
+warning. In a fresh directory without that file, `collate` reported loading
+`permit_map.bin`. Both the native command and the wrapper showed this
+behavior. After host changes, stage complete inputs in a fresh directory
+and verify names and checksums inside the container before running.
+Keep the generated plan with its matching files for normal use.
+
 Since 0.18.3, `--compress` (or `--compress lz4`) produces per-chunk LZ4
 compression inside `map.collated.rad`; omitting it produces uncompressed RAD.
 Both forms can have an adjacent `map.collated.rad.chunkidx`. Keep the RAD
@@ -440,7 +462,7 @@ precedence when both exist. `--compress zstd` requires upstream's optional
 `zstd` build feature, which the official binaries packaged here do not enable;
 use LZ4 or uncompressed output. This app does not alter upstream build features.
 
-**Check each row of an equivalence-class export.** In 0.21.0, both `quant`
+**Check each row of an equivalence-class export.** In 0.21.1, both `quant`
 and `quant-probe` can count cells on the small-cell fast path yet omit their
 contributions from `--dump-eqclasses`. By default this can affect eligible
 cells below 100 records. A gene-level `quant` followed by `infer` can return
@@ -516,7 +538,7 @@ than the gene count. Use `off` for direct reconciliation. The Parquet output
 records resolved molecules before count correction. Align independent runs
 by the supplied barcode and feature labels because parallel row order can vary.
 
-#### Call cells from unfiltered counts in 0.21.0
+#### Call cells from unfiltered counts in 0.21.1
 
 The RNA example above uses `-k` and already filters barcodes. Skip this step
 for that example. For cell calling, start a separate run with an authorized
@@ -531,12 +553,19 @@ physically separate destination.
 taf-alevin-fry alevin-fry call-cells -i unfiltered-quant -o af-calls -t 2 --write-filtered-mtx
 ```
 
-The new default `--method joint` combines a depth check and a compositional
-test. Existing calls without a method can give different results. Choose
+The default `--method joint` combines a depth check and a compositional
+test. The default changed in 0.21.0. Choose
 `--method zipf-bhatt` for the earlier algorithm or `--method emptydrops` for
 the alternative caller. The command accepts exactly these lowercase names.
 There is no random seed option. Compare results by barcode and feature
 labels, even for runs of the same method.
+
+**Check the counts before calling.** Prefer counts from
+`quant --umi-saturation-correction off`. In 0.21.1, `call-cells` warns in
+the log and `call_cells.json` when `quant.json` records active correction
+and a positive integer `n_entries_adjusted`. It can still finish successfully.
+The absence of a warning does not verify the input. Check the original
+settings and counts, especially if metadata is missing or damaged.
 
 **Check which settings took effect.** All three methods record the requested
 flags in `call_cells.json`. With `joint` and `zipf-bhatt`, `--no-prune` and
@@ -586,7 +615,11 @@ row labels or out-of-range coordinates can silently drop counts even with exit
 zero. Missing or malformed `quant.json` can silently disable USA handling.
 Require a valid `usa_mode` value, three matching column blocks in USA mode,
 exact agreement between dimensions and label counts, the declared number of
-entries, positive in-range coordinates and valid counts. Reject damaged files.
+entries, positive in-range coordinates and finite positive stored counts.
+In 0.21.1, `call-cells` skips nonfinite and nonpositive entries in the
+totals. Yet `--write-filtered-mtx` can copy NaN, infinity or negative counts
+in selected rows into the new matrix and exit zero. Check both matrices
+and reject damaged files before reuse.
 Compare called rows against the TSV, original matrix and final JSON. The caller
 rejects some dimension errors but does not perform all these checks.
 
@@ -702,6 +735,16 @@ provisional and explicitly identifies `generate-permit-list` followed by
 Version 0.20.0 updated EM in `quant` and `infer`, reused worker memory in
 `infer` and changed large graph processing. Do not infer identical floating
 point results or production resource requirements from a previous version.
+In 0.21.1, multi-sample `collate` rejects missing
+`sample_<name>/permit_freq.bin` unless `sample_info.json` records
+`num_cells` as zero for that sample. It also rejects an entirely empty
+set or a newer permit file format. Keep all files together and rerun
+`generate-permit-list` into a fresh directory if validation fails.
+The `molecule-lbf` scoring rule now accounts for collisions per target.
+Selections can change. Compare the recorded correction statistics and
+regenerate permits before comparing result sets across versions.
+Quantification uses a new index for larger UMI groups.
+
 The upstream release credits VERNIER by Alexander Tarashansky, OpenEvidence.
 Its MIT notice is included in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
 The following compatibility details apply when upgrading.
@@ -748,10 +791,10 @@ taf-alevin-fry alevin-fry quant-probe -i probe-permit -m probes-to-genes.tsv \
 ### TAFFISH help
 
 ```sh
-taf-alevin-fry-v0.21.0-r1 --help
+taf-alevin-fry-v0.21.1-r1 --help
 ```
 
-See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.0-r1/) for the original help and, where available, structured guides, parameters and command previews.
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.1-r1/) for the original help and, where available, structured guides, parameters and command previews.
 
 ## Inputs and Outputs
 
@@ -798,7 +841,7 @@ retains its summary-computation convention.
 
 ## Technical Details
 
-Release: [v0.21.0-r1](https://github.com/taffish/alevin-fry/tree/v0.21.0-r1) · [Package manifest](https://github.com/taffish/alevin-fry/blob/e22ebff93212c5ee876c6716f77d02af7fa474a6/taffish.toml) · Image: `ghcr.io/taffish/alevin-fry:0.21.0-r1`
+Release: [v0.21.1-r1](https://github.com/taffish/alevin-fry/tree/v0.21.1-r1) · [Package manifest](https://github.com/taffish/alevin-fry/blob/v0.21.1-r1/taffish.toml) · Image: `ghcr.io/taffish/alevin-fry:0.21.1-r1`
 
 <details>
 <summary>Package overview</summary>
@@ -818,11 +861,11 @@ independent upstream QCatch 0.2.14 QC/report application and an offline HTML pac
 - Name: `alevin-fry`
 - Command: `taf-alevin-fry`
 - Kind: `tool`
-- TAFFISH version: `0.21.0-r1`
-- Container image: `ghcr.io/taffish/alevin-fry:0.21.0-r1`
-- Upstream release: [`v0.21.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.0)
-- Upstream commit: `6a393dbe4f9abe0a8fc075e4d0aeb7c08f8abc8e`
-- Runtime version: `alevin-fry 0.21.0`
+- TAFFISH version: `0.21.1-r1`
+- Container image: `ghcr.io/taffish/alevin-fry:0.21.1-r1`
+- Upstream release: [`v0.21.1`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.1)
+- Upstream commit: `1b8b998af9dfcdd5fde561c3083ffe1efea9ba7b`
+- Runtime version: `alevin-fry 0.21.1`
 - Native platforms: `linux/amd64`, `linux/arm64`
 - TAFFISH app license: `Apache-2.0`
 - Upstream license: `BSD-3-Clause`
@@ -832,8 +875,8 @@ release archives are pinned by SHA256:
 
 | Platform | Release asset SHA256 |
 | --- | --- |
-| `linux/amd64` | `84e5e46c9091ff265e13a28440986f5d6cea6c8945affc726dd3d18e7e746b4a` |
-| `linux/arm64` | `aa04480076c06624919d4574c80069d001d66cf4ca58717664ab686687df21d8` |
+| `linux/amd64` | `0f1405f05d326f5a90ef253f476714608e2799a21316ce29768fb72e3b1bc36e` |
+| `linux/arm64` | `f70667d663f6ecdde6ee72721ed365183eb7342e7fa9deb518584e685131234c` |
 
 </details>
 
@@ -852,7 +895,7 @@ For local validation, use `taf install --from .` in this app directory.
 <details>
 <summary>Scope</summary>
 
-This app exposes the upstream `v0.21.0` command surface:
+This app exposes the upstream `v0.21.1` command surface:
 
 - `generate-permit-list` with knee, expected-cell, forced-cell, explicit and
   unfiltered barcode-list modes
@@ -992,7 +1035,7 @@ Upstream license information: BSD-3-Clause.
 - [Upstream repository](https://github.com/COMBINE-lab/alevin-fry)
 - [Alevin-fry documentation](https://alevin-fry.readthedocs.io/en/latest/)
 - [Official tutorials](https://combine-lab.github.io/alevin-fry-tutorials/)
-- [Release `v0.21.0`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.0)
+- [Release `v0.21.1`](https://github.com/COMBINE-lab/alevin-fry/releases/tag/v0.21.1)
 
 TAFFISH packaging code and documentation use Apache-2.0. The bundled upstream
 binary and notices remain BSD-3-Clause. The bundled libradicl dependency's
