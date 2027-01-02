@@ -2,9 +2,14 @@
 
 alevin-fry turns RAD mappings into count matrices for single-cell and single-nucleus RNA sequencing.
 
-> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
+alevin-fry is developed by the [alevin-fry project](https://github.com/COMBINE-lab/alevin-fry). [TAFFISH](https://taffish.com) maintains this package and its container images.
 
-**TAFFISH Tool** · `alevin-fry` · `0.21.1-r1` · [Upstream](https://github.com/COMBINE-lab/alevin-fry) · [TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.1-r1/)
+> If you find TAFFISH useful in your research, please [cite our paper](https://doi.org/10.1093/bioinformatics/btag825).
+
+**TAFFISH Tool** · `alevin-fry` · `0.21.1-r1`
+
+📖 **Usage guide** — Explore commands and parameters on [TAFFISH Hub](https://taffish.github.io/en/apps/alevin-fry/0.21.1-r1/).\
+📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/alevin-fry) and [GHCR](https://github.com/taffish/alevin-fry/pkgs/container/alevin-fry).
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
